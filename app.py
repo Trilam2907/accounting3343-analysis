@@ -41,7 +41,6 @@ FILTER_GROUPS = {
     "Accruals and Manipulation": ["STA (%)", "SNOA (%)"],
     "Financial Distress": [
         "Debt/Equity",
-        "Current Ratio",
         "Operating Cash Flow / Assets (%)",
         "Trailing 1-Year Price Return (%)",
     ],
@@ -50,7 +49,6 @@ FILTER_GROUPS = {
         "EBIT/TEV (%)",
         "ROC (%)",
         "Asset Turnover",
-        "Gross Profitability",
         "Gross Margin (%)",
         "Operating Margin (%)",
         "EBITDA Margin (%)",
@@ -78,7 +76,6 @@ RANKING_GROUPS = {
     ],
     "Financial Distress": [
         ("Debt/Equity", False),
-        ("Current Ratio", "sector_median"),
         ("Operating Cash Flow / Assets (%)", True),
     ],
     "Value and Franchise": [
@@ -122,7 +119,7 @@ RANKING_FACTOR_WEIGHTS = {
 SCORE_EXPLANATIONS = {
     "Composite Score": "Average of the available screening group scores; each group has an equal 20% weight.",
     "Accruals and Manipulation Score": "Average of sector percentiles for STA and SNOA. Lower values score better.",
-    "Financial Distress Score": "Average of lower-is-better Debt/Equity, Current Ratio near the sector median, and higher Operating Cash Flow/Assets.",
+    "Financial Distress Score": "Average of lower-is-better Debt/Equity and higher Operating Cash Flow/Assets.",
     "Value and Franchise Score": "Average of lower P/E, plus higher EBIT/TEV, ROC, and Asset Turnover.",
     "Financial Strength Score": "Gross Profitability and Gross Margin Stability each receive 30%; ROA, median-relative Current Ratio, ROE, and lower Net Share Issuance each receive 10%.",
     "Recent Operational Improvements Score": "Average of sector percentiles for EPS and FCF annual growth and three-year trend consistency.",

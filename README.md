@@ -18,7 +18,7 @@ version, and a missing restatement flag because the data provider does not expos
 reliable one. The historical dataset contains up to three fiscal-year observations for
 each company with available statement data.
 The screening framework includes Accruals and Manipulation (STA/SNOA), Financial
-Distress (Debt/Equity, Current Ratio, operating cash flow/assets), Value and Franchise
+Distress (Debt/Equity, operating cash flow/assets), Value and Franchise
 (P/E, EBIT/TEV, ROC, asset turnover), Financial Strength (ROA, gross profitability,
 Gross Margin Stability, Current Ratio, ROE, and share-count-based NEQISS), and Recent
 Operational Improvements (EPS/FCF growth and three-year trend consistency). Financial
