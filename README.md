@@ -67,10 +67,11 @@ The Backtesting section compares:
    0.5, and Current Ratio above 1.
 
 Portfolios rebalance annually on June 30 and use market-cap weights. The interface
-reports CAGR, volatility, Sharpe and Sortino ratios, maximum drawdown, benchmark and
-excess return, holding win rate, NAV charts, and weighted holdings. Strategy 1 and
-Strategy 4B have shorter usable periods because the bundled statements do not contain
-enough older trend observations; the tested dates are shown for each result.
+reports calendar-year returns, CAGR, volatility, Sharpe and Sortino ratios, maximum
+drawdown, benchmark and excess return, holding win rate, NAV charts, and weighted
+holdings. First and last calendar-year returns can be partial. Strategy 1 and Strategy
+4B have shorter usable periods because the bundled statements do not contain enough
+older trend observations; the tested dates are shown for each result.
 
 These are public-data approximations, not point-in-time institutional backtests. The
 current S&P 500 constituent list is used retrospectively, creating survivorship bias.

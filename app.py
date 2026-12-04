@@ -356,6 +356,24 @@ def load_backtests(backtest_version: str) -> tuple[pd.DataFrame, ...]:
     return summary, nav, holdings, failures
 
 
+def annual_return_table(
+    portfolio_nav: pd.Series, benchmark_nav: pd.Series
+) -> pd.DataFrame:
+    returns = pd.DataFrame(
+        {
+            "PORTFOLIO": portfolio_nav.pct_change(fill_method=None),
+            "BENCHMARK": benchmark_nav.reindex(portfolio_nav.index).pct_change(
+                fill_method=None
+            ),
+        }
+    )
+    if returns.empty:
+        return pd.DataFrame(columns=["YEAR", "PORTFOLIO", "BENCHMARK"])
+    returns.iloc[0] = 0.0
+    annual = (1 + returns).groupby(returns.index.year).prod().sub(1).mul(100)
+    return annual.rename_axis("YEAR").reset_index()
+
+
 def render_backtesting(universe_size: int) -> None:
     try:
         summary, nav, holdings, failures = load_backtests(BACKTEST_VERSION)
@@ -436,6 +454,17 @@ def render_backtesting(universe_size: int) -> None:
                 x_label="Date",
                 y_label="Growth of 100",
                 height=360,
+            )
+            st.subheader("Annual returns")
+            st.caption(
+                "Calendar-year returns in percent. The first and last years can be "
+                "partial; portfolio and SPY use the same available dates."
+            )
+            show_table(
+                annual_return_table(
+                    strategy_nav,
+                    nav_data["S&P 500 (SPY)"].reindex(strategy_nav.index),
+                )
             )
 
             strategy_holdings = holdings[
