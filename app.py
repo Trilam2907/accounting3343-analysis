@@ -10,110 +10,32 @@ HISTORY_FILE = Path(__file__).parent / "sp500_three_year_historical_metrics.csv"
 IDENTIFIER_COLUMNS = ["Company", "Ticker", "Sector", "Reporting Currency"]
 STATUS_COLUMN = "Download Status"
 METRIC_COLUMNS = [
-    "Gross Profitability",
-    "Gross Margin (%)",
-    "Operating Margin (%)",
-    "EBITDA Margin (%)",
-    "Net Profit Margin (%)",
-    "Return on Assets (%)",
-    "Return on Equity (%)",
-    "Asset Turnover",
-    "Operating Cash Flow / Assets (%)",
-    "EBIT/TEV (%)",
-    "ROC (%)",
-    "EPS (Basic)",
-    "Buyback Yield (%)",
-    "Net Equity Issuance (%)",
-    "P/E Ratio",
-    "Debt/Equity",
-    "Current Ratio",
-    "EPS Growth (%)",
-    "FCF Growth (%)",
-    "EPS CAGR (%)",
-    "FCF CAGR (%)",
     "STA (%)",
     "SNOA (%)",
+    "EBIT/TEV (%)",
+    "Enterprise Value",
+    "3-Year Geometric ROA (%)",
+    "3-Year Geometric ROC (%)",
+    "3-Year FCFA (%)",
+    "3-Year Gross Margin CAGR (%)",
+    "3-Year Gross Margin Stability",
+    "FS_SCORE (0-10)",
+    "Net Equity Issuance (%)",
+    "Short Interest Ratio",
+    "Short Interest (% Float)",
 ]
-FILTER_GROUPS = {
-    "Accruals and Manipulation": ["STA (%)", "SNOA (%)"],
-    "Financial Distress": [
-        "Debt/Equity",
-        "Current Ratio",
-        "Operating Cash Flow / Assets (%)",
-    ],
-    "Value and Franchise": [
-        "P/E Ratio",
-        "EBIT/TEV (%)",
-        "ROC (%)",
-        "Asset Turnover",
-        "Gross Profitability",
-        "Gross Margin (%)",
-        "Operating Margin (%)",
-        "EBITDA Margin (%)",
-        "Net Profit Margin (%)",
-    ],
-    "Financial Strength": [
-        "Return on Assets (%)",
-        "Gross Profitability",
-        "Current Ratio",
-        "Return on Equity (%)",
-    ],
-    "Recent Operational Improvements": [
-        "EPS Growth (%)",
-        "FCF Growth (%)",
-        "EPS CAGR (%)",
-        "FCF CAGR (%)",
-    ],
-}
-RANKING_GROUPS = {
-    "Accruals and Manipulation": [
-        ("STA (%)", False),
-        ("SNOA (%)", False),
-    ],
-    "Financial Distress": [
-        ("Debt/Equity", False),
-        ("Current Ratio", "sector_median"),
-        ("Operating Cash Flow / Assets (%)", True),
-    ],
-    "Value and Franchise": [
-        ("P/E Ratio", False),
-        ("EBIT/TEV (%)", True),
-        ("ROC (%)", True),
-        ("Asset Turnover", True),
-    ],
-    "Financial Strength": [
-        ("Return on Assets (%)", True),
-        ("Gross Profitability", True),
-        ("Current Ratio", "sector_median"),
-        ("Return on Equity (%)", True),
-    ],
-    "Recent Operational Improvements": [
-        ("EPS Growth (%)", True),
-        ("FCF Growth (%)", True),
-        ("EPS CAGR (%)", True),
-        ("FCF CAGR (%)", True),
-    ],
-}
-RANKING_WEIGHTS = {
-    "Accruals and Manipulation": 0.20,
-    "Financial Distress": 0.20,
-    "Value and Franchise": 0.20,
-    "Financial Strength": 0.20,
-    "Recent Operational Improvements": 0.20,
-}
-SCORE_EXPLANATIONS = {
-    "Composite Score": "Average of the available screening group scores; each group has an equal 20% weight.",
-    "Accruals and Manipulation Score": "Average of sector percentiles for STA and SNOA. Lower values score better.",
-    "Financial Distress Score": "Average of lower-is-better Debt/Equity, Current Ratio near the sector median, and higher Operating Cash Flow/Assets.",
-    "Value and Franchise Score": "Average of lower P/E, plus higher EBIT/TEV, ROC, and Asset Turnover.",
-    "Financial Strength Score": "Average of ROA, Gross Profitability, median-relative Current Ratio, and ROE.",
-    "Recent Operational Improvements Score": "Average of sector percentiles for EPS Growth, FCF Growth, EPS CAGR, and FCF CAGR.",
-}
 RANKING_COLUMNS = [
     "Overall Rank",
-    "Sector Rank",
-    "Composite Score",
-    *[f"{group} Score" for group in RANKING_GROUPS],
+    "Safety Pass",
+    "STA Top 5% Risk",
+    "SNOA Top 5% Risk",
+    "Value Rank",
+    "Value Pass",
+    "P_FP_3yr",
+    "P_FS",
+    "QUALITY",
+    "Short Interest Percentile",
+    "Smart Money Pass",
 ]
 METADATA_COLUMNS = [
     "Calculation Timestamp",
@@ -136,15 +58,26 @@ HISTORY_METRICS = [
     "Asset Turnover",
     "Debt/Equity",
     "Current Ratio",
-    "EPS Growth (%)",
-    "FCF Growth (%)",
     "STA (%)",
     "SNOA (%)",
 ]
-MONETARY_COLUMNS = {"Revenue", "Net Income", "Free Cash Flow"}
-FORMULA_VERSION = "1.7.0"
-SNAPSHOT_LABEL = "November 24, 2026"
-DATA_VERSION = "screening-cagr-v1-7-2026-11-24"
+MONETARY_COLUMNS = {
+    "Revenue",
+    "Net Income",
+    "Free Cash Flow",
+    "Enterprise Value",
+    "Net Equity Issuance",
+}
+P_FP_COMPONENTS = [
+    "3-Year Geometric ROA (%)",
+    "3-Year Geometric ROC (%)",
+    "3-Year FCFA (%)",
+    "3-Year Gross Margin CAGR (%)",
+    "3-Year Gross Margin Stability",
+]
+FORMULA_VERSION = "2.0.0"
+SNAPSHOT_LABEL = "December 3, 2026"
+DATA_VERSION = "four-stage-screen-v2-0-2026-12-03"
 
 
 st.set_page_config(page_title="S&P 500 Stock Screener", page_icon="📊", layout="wide")
@@ -199,86 +132,66 @@ def load_history(_data_version: str) -> pd.DataFrame:
 def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
     ranked = data.copy()
     usable = ranked[STATUS_COLUMN].eq("OK")
-    group_scores = pd.DataFrame(index=ranked.index)
 
-    for group_name, factors in RANKING_GROUPS.items():
-        factor_scores = []
-        for metric, direction in factors:
-            values = pd.to_numeric(ranked[metric], errors="coerce").where(usable)
-            if metric in {"P/E Ratio", "Debt/Equity", "Current Ratio"}:
-                values = values.where(values > 0)
-            if metric == "P/E Ratio":
-                values = values.where(values <= 1000)
-            if metric == "Debt/Equity":
-                values = values.where(values <= 50)
-            if metric == "Current Ratio":
-                values = values.where(values <= 10)
-            if metric == "Return on Equity (%)":
-                values = values.where(values.abs() <= 500)
-            if metric == "ROC (%)":
-                values = values.where(values.abs() <= 500)
-            if metric in {"EPS Growth (%)", "FCF Growth (%)", "EPS CAGR (%)", "FCF CAGR (%)"}:
-                values = values.where(values.between(-1000, 1000))
-            if metric == "EBIT/TEV (%)":
-                values = values.where(values.abs() <= 500)
-            if metric == "SNOA (%)":
-                lower = values.groupby(ranked["Sector"], dropna=False).transform(
-                    lambda series: series.quantile(0.01)
-                )
-                upper = values.groupby(ranked["Sector"], dropna=False).transform(
-                    lambda series: series.quantile(0.99)
-                )
-                values = values.clip(lower=lower, upper=upper)
-
-            if direction == "sector_median":
-                sector_medians = values.groupby(
-                    ranked["Sector"], dropna=False
-                ).transform("median")
-                relative = -(values - sector_medians).abs()
-                score = relative.groupby(
-                    ranked["Sector"], dropna=False
-                ).rank(pct=True) * 100
-            else:
-                score = values.groupby(
-                    ranked["Sector"], dropna=False
-                ).rank(pct=True, ascending=bool(direction)) * 100
-            factor_scores.append(score)
-
-        group_scores[f"{group_name} Score"] = pd.concat(
-            factor_scores, axis=1
-        ).mean(axis=1)
-
-    ranked = pd.concat([ranked, group_scores], axis=1)
-    score_weights = pd.Series(
-        {
-            f"{group_name} Score": weight
-            for group_name, weight in RANKING_WEIGHTS.items()
-        }
-    ).reindex(group_scores.columns)
-    available_weights = group_scores.notna().mul(score_weights)
-    weighted_scores = group_scores.mul(score_weights, axis=1)
-    ranked["Composite Score"] = (
-        weighted_scores.sum(axis=1) / available_weights.sum(axis=1)
-    ).where(group_scores.notna().any(axis=1))
-    eligible = (
+    sta_percentile = ranked["STA (%)"].where(usable).rank(pct=True, method="max")
+    snoa_percentile = ranked["SNOA (%)"].where(usable).rank(pct=True, method="max")
+    ranked["STA Top 5% Risk"] = sta_percentile.gt(0.95)
+    ranked["SNOA Top 5% Risk"] = snoa_percentile.gt(0.95)
+    ranked["Safety Pass"] = (
         usable
-        & group_scores.notna().sum(axis=1).ge(3)
+        & ranked["STA (%)"].notna()
+        & ranked["SNOA (%)"].notna()
+        & ~ranked["STA Top 5% Risk"]
+        & ~ranked["SNOA Top 5% Risk"]
     )
-    ranked["Overall Rank"] = np.nan
-    ranked["Sector Rank"] = np.nan
-    ranked.loc[eligible, "Overall Rank"] = (
-        ranked.loc[eligible, "Composite Score"]
+
+    value_pool = ranked["Safety Pass"] & ranked["EBIT/TEV (%)"].notna()
+    ranked["Value Rank"] = np.nan
+    ranked.loc[value_pool, "Value Rank"] = (
+        ranked.loc[value_pool, "EBIT/TEV (%)"]
         .rank(method="min", ascending=False)
         .astype(int)
     )
-    ranked.loc[eligible, "Sector Rank"] = (
-        ranked.loc[eligible]
-        .groupby("Sector", dropna=False)["Composite Score"]
+    value_count = int(value_pool.sum())
+    bargain_limit = int(np.ceil(value_count * 0.10))
+    ranked["Value Pass"] = (
+        value_pool & ranked["Value Rank"].le(bargain_limit)
+    )
+
+    component_scores = pd.DataFrame(index=ranked.index)
+    for metric in P_FP_COMPONENTS:
+        values = pd.to_numeric(ranked[metric], errors="coerce").where(
+            ranked["Safety Pass"]
+        )
+        component_scores[metric] = values.rank(pct=True) * 100
+    full_pfp = component_scores.notna().all(axis=1)
+    ranked["P_FP_3yr"] = component_scores.mean(axis=1).where(full_pfp)
+    ranked["P_FS"] = (
+        pd.to_numeric(ranked["FS_SCORE (0-10)"], errors="coerce") * 10
+    )
+    ranked["QUALITY"] = (
+        0.5 * ranked["P_FP_3yr"] + 0.5 * ranked["P_FS"]
+    ).where(ranked["P_FP_3yr"].notna() & ranked["P_FS"].notna())
+
+    short_pool = ranked["Value Pass"] & ranked["Short Interest Ratio"].notna()
+    ranked["Short Interest Percentile"] = np.nan
+    ranked.loc[short_pool, "Short Interest Percentile"] = (
+        ranked.loc[short_pool, "Short Interest Ratio"].rank(pct=True, method="max")
+    )
+    ranked["Smart Money Pass"] = (
+        ranked["Value Pass"]
+        & ranked["QUALITY"].notna()
+        & ranked["Net Equity Issuance"].notna()
+        & ranked["Net Equity Issuance"].le(0)
+        & ranked["Short Interest Percentile"].notna()
+        & ranked["Short Interest Percentile"].le(0.90)
+    )
+    ranked["Overall Rank"] = pd.Series(pd.NA, index=ranked.index, dtype="Int64")
+    ranked.loc[ranked["Smart Money Pass"], "Overall Rank"] = (
+        ranked.loc[ranked["Smart Money Pass"], "QUALITY"]
         .rank(method="min", ascending=False)
         .astype(int)
     )
-    ranked["Overall Rank"] = ranked["Overall Rank"].astype("Int64")
-    ranked["Sector Rank"] = ranked["Sector Rank"].astype("Int64")
     return ranked
 
 
@@ -350,58 +263,13 @@ successful = metrics[STATUS_COLUMN].eq("OK")
 sectors = sorted(metrics["Sector"].dropna().astype(str).unique())
 metrics = add_rankings(metrics)
 
-st.sidebar.header("Active screen")
-include_download_issues = st.sidebar.checkbox("Include incomplete download rows", value=False)
+st.sidebar.header("Four-stage screen")
 selected_sectors = st.sidebar.multiselect("Sectors", sectors, default=sectors)
-visible_ranking_columns = [
-    column
-    for column in RANKING_COLUMNS
-    if column != "Sector Rank" or len(selected_sectors) == 1
-]
-screen = metrics.copy()
-if not include_download_issues:
-    screen = screen[successful]
-if selected_sectors:
-    screen = screen[screen["Sector"].isin(selected_sectors)]
-else:
-    screen = screen.iloc[0:0]
-
-selected_metrics = []
-with st.sidebar.expander("Metric filters", expanded=False):
-    for group_name, group_metrics in FILTER_GROUPS.items():
-        with st.expander(group_name, expanded=False):
-            group_selection = st.multiselect(
-                "Metrics",
-                group_metrics,
-                key=f"filter_select_{group_name}",
-                label_visibility="collapsed",
-            )
-            for metric in group_selection:
-                values = metrics[metric].dropna()
-                if values.empty:
-                    st.caption(f"{metric}: no reported values")
-                    screen = screen.iloc[0:0]
-                    continue
-
-                low, high = float(values.min()), float(values.max())
-                if low == high:
-                    st.caption(f"{metric}: {low:.3g} (only reported value)")
-                    screen = screen[screen[metric].eq(low)]
-                    continue
-
-                selected_range = st.slider(
-                    metric,
-                    min_value=low,
-                    max_value=high,
-                    value=(low, high),
-                    key=f"range_{group_name}_{metric}",
-                    help="Range is based on all available records, before other filters.",
-                )
-                screen = screen[
-                    screen[metric].notna()
-                    & screen[metric].between(selected_range[0], selected_range[1])
-                ]
-                selected_metrics.append(metric)
+sector_metrics = metrics[metrics["Sector"].isin(selected_sectors)]
+safety_count = int(sector_metrics["Safety Pass"].sum())
+bargain_count = int(sector_metrics["Value Pass"].sum())
+smart_money_count = int(sector_metrics["Smart Money Pass"].sum())
+screen = sector_metrics[sector_metrics["Smart Money Pass"]].copy()
 
 section = st.radio(
     "Section",
@@ -414,19 +282,19 @@ if section == "Overview":
     st.header("Overview")
     metric_columns = st.columns(4)
     metric_columns[0].metric("S&P 500 universe", f"{len(metrics):,}")
-    metric_columns[1].metric("Successful downloads", f"{int(successful.sum()):,}")
-    metric_columns[2].metric("Passing active screen", f"{len(screen):,}")
-    metric_columns[3].metric("Incomplete downloads", f"{int((~successful).sum()):,}")
+    metric_columns[1].metric("Pass safety screen", f"{safety_count:,}")
+    metric_columns[2].metric("Cheapest 10% bucket", f"{bargain_count:,}")
+    metric_columns[3].metric("Final ranked stocks", f"{smart_money_count:,}")
 
     st.caption(
-        "Five screening areas are equally weighted: accrual/manipulation risk, "
-        "financial distress, value/franchise, financial strength, and recent "
-        "operational improvements. "
-        "Missing values are excluded and missing weights are renormalized."
+        "Safety removes the highest 5% for STA and SNOA separately. The cheapest "
+        "10% by EBIT/TEV are then ranked by a 50/50 quality score. Smart-money gates "
+        "use net equity issuance and short interest."
     )
-    with st.expander("How the scores work", expanded=False):
-        for score_name, explanation in SCORE_EXPLANATIONS.items():
-            st.markdown(f"**{score_name}:** {explanation}")
+    st.warning(
+        "PMAN/Beneish probability, PFD bankruptcy risk, and insider buying are "
+        "unavailable in the bundled data and are not part of this screen."
+    )
     st.subheader("Top companies")
     top_screen = screen.dropna(subset=["Overall Rank"]).sort_values(
         ["Overall Rank", "Ticker"], kind="stable"
@@ -439,27 +307,22 @@ if section == "Overview":
             with column:
                 st.metric(
                     f"#{int(company['Overall Rank'])} · {company['Ticker']}",
-                    format_number(company["Composite Score"]),
+                    format_number(company["QUALITY"]),
                     help=f"{company['Company']} · {company['Sector']}",
                 )
 
-    st.subheader("Companies passing the active screen")
+    st.subheader("Highest-quality stocks passing the screen")
     overview_columns = [
         "Company",
         "Ticker",
         "Sector",
         "Overall Rank",
-        *(
-            ["Sector Rank"]
-            if "Sector Rank" in visible_ranking_columns
-            else []
-        ),
-        "Composite Score",
-        "Accruals and Manipulation Score",
-        "Financial Distress Score",
-        "Value and Franchise Score",
-        "Financial Strength Score",
-        "Recent Operational Improvements Score",
+        "QUALITY",
+        "P_FP_3yr",
+        "FS_SCORE (0-10)",
+        "EBIT/TEV (%)",
+        "Net Equity Issuance (%)",
+        "Short Interest Ratio",
     ]
     show_table(
         screen[overview_columns].sort_values("Overall Rank", na_position="last")
@@ -468,13 +331,14 @@ if section == "Overview":
     with st.expander("Complete company financial data", expanded=False):
         st.caption(
             "All companies and calculated metrics in the bundled snapshot, including "
-            "incomplete-download rows. Missing values appear as —."
+            "companies removed at each screen stage. Missing values appear as —."
         )
         complete_columns = [
-            "Overall Rank",
+            *RANKING_COLUMNS,
             "Company",
             "Ticker",
             "Sector",
+            "Reporting Currency",
             *[
                 column
                 for column in METRIC_COLUMNS
@@ -497,19 +361,19 @@ if section == "Overview":
 
     st.subheader("Metric relationship explorer")
     st.caption(
-        "Choose a metric for each axis to compare companies with successful downloads. "
-        "Each point is a company, colored by sector; companies missing either value are excluded."
+        "Compare companies on the new framework measures. Each point is a company; "
+        "companies missing either value are excluded."
     )
     x_column, y_column = st.columns(2)
     with x_column:
         x_metric = st.selectbox(
             "X-axis metric",
             METRIC_COLUMNS,
-            index=METRIC_COLUMNS.index("Gross Margin (%)"),
+            index=METRIC_COLUMNS.index("EBIT/TEV (%)"),
         )
     with y_column:
         y_options = [metric for metric in METRIC_COLUMNS if metric != x_metric]
-        y_default = "Operating Margin (%)"
+        y_default = "3-Year Geometric ROA (%)"
         y_metric = st.selectbox(
             "Y-axis metric",
             y_options,
@@ -535,67 +399,27 @@ if section == "Overview":
 
 elif section == "Stock Screener":
     st.header("Stock Screener")
-    st.caption(f"{len(screen):,} of {len(metrics):,} companies pass the active filters.")
-    with st.expander("How the scores work", expanded=False):
-        for score_name, explanation in SCORE_EXPLANATIONS.items():
-            st.markdown(f"**{score_name}:** {explanation}")
-    normalization = st.sidebar.selectbox(
-        "Advanced comparison columns",
-        ["None", "Percentile rank (0–100)", "Z-score"],
+    st.caption(
+        f"{len(screen):,} companies pass all available stages in the selected sectors. "
+        f"{bargain_count:,} reached the cheapest 10% bucket; {safety_count:,} passed safety."
     )
-
     summary_columns = [
         "Company",
         "Ticker",
         "Sector",
         "Overall Rank",
-        *(
-            ["Sector Rank"]
-            if "Sector Rank" in visible_ranking_columns
-            else []
-        ),
-        "Composite Score",
-        "Accruals and Manipulation Score",
-        "Financial Distress Score",
-        "Value and Franchise Score",
-        "Financial Strength Score",
-        "Recent Operational Improvements Score",
+        "QUALITY",
+        "P_FP_3yr",
+        "FS_SCORE (0-10)",
+        "EBIT/TEV (%)",
+        "STA (%)",
+        "SNOA (%)",
+        "Net Equity Issuance (%)",
+        "Short Interest Ratio",
     ]
     result = screen[
-        IDENTIFIER_COLUMNS + visible_ranking_columns + METRIC_COLUMNS
+        IDENTIFIER_COLUMNS + RANKING_COLUMNS + METRIC_COLUMNS
     ].copy()
-    if normalization == "Percentile rank (0–100)":
-        for metric in selected_metrics or METRIC_COLUMNS:
-            values = pd.to_numeric(metrics[metric], errors="coerce").where(successful)
-            lower_is_better = metric in {"P/E Ratio", "Debt/Equity"}
-            overall_score = values.rank(pct=True, ascending=not lower_is_better) * 100
-            sector_score = values.groupby(
-                metrics["Sector"], dropna=False
-            ).rank(pct=True, ascending=not lower_is_better) * 100
-
-            if metric == "Current Ratio":
-                sector_medians = values.groupby(
-                    metrics["Sector"], dropna=False
-                ).transform("median")
-                sector_relative = -(values - sector_medians).abs()
-                sector_score = sector_relative.groupby(
-                    metrics["Sector"], dropna=False
-                ).rank(pct=True) * 100
-                overall_median = values.median()
-                overall_score = -(values - overall_median).abs()
-                overall_score = overall_score.rank(pct=True) * 100
-
-            result[f"{metric} Sector Percentile"] = sector_score.reindex(result.index)
-            result[f"{metric} Overall Percentile"] = overall_score.reindex(result.index)
-    elif normalization == "Z-score":
-        for metric in selected_metrics or METRIC_COLUMNS:
-            deviation = metrics[metric].std()
-            if pd.isna(deviation) or deviation == 0:
-                result[f"{metric} Z-Score"] = np.nan
-            else:
-                result[f"{metric} Z-Score"] = (
-                    result[metric] - metrics[metric].mean()
-                ) / deviation
 
     result = result.sort_values(
         ["Overall Rank", "Ticker"], kind="stable", na_position="last"
@@ -625,11 +449,9 @@ elif section == "Stock Screener":
         selected_row = result[result["Ticker"].astype(str).eq(selected_ticker)].iloc[0]
 
         score_items = [
-            ("Accrual/manipulation", "Accruals and Manipulation Score"),
-            ("Financial distress", "Financial Distress Score"),
-            ("Value/franchise", "Value and Franchise Score"),
-            ("Financial strength", "Financial Strength Score"),
-            ("Recent improvements", "Recent Operational Improvements Score"),
+            ("Franchise Power", "P_FP_3yr"),
+            ("Piotroski F-score", "FS_SCORE (0-10)"),
+            ("Quality", "QUALITY"),
         ]
         score_columns = st.columns(len(score_items))
         for column, (label, score_column) in zip(score_columns, score_items):
@@ -738,67 +560,47 @@ else:
         "Formula definitions below describe the metrics calculated by this app."
     )
 
-    st.subheader("Metric dictionary")
+    st.subheader("Four-stage screening method")
+    st.markdown(
+        """
+1. **Safety:** Exclude the highest 5% of STA and the highest 5% of SNOA separately across the successful-download universe. Both accrual measures must be available to pass.
+2. **Value:** Within the safety-passed pool, rank EBIT/TEV from highest yield to lowest and keep the cheapest 10%.
+3. **Quality:** Calculate `P_FP_3yr` as the average of five 0–100 percentile ranks: 3-year geometric ROA, 3-year geometric ROC, 3-year cumulative FCF/assets, gross-margin CAGR, and gross-margin stability. Calculate `P_FS` as the 10-point financial-strength checklist multiplied by 10. `QUALITY = 0.5 × P_FP_3yr + 0.5 × P_FS`. Rank the cheap bucket by QUALITY.
+4. **Smart money:** Require net equity issuance at or below zero and exclude the top 10% of short-interest ratios within the bargain bucket. Insider transactions are not included because they are absent from the bundled data.
+"""
+    )
+    st.info(
+        "PMAN/Beneish and PFD risk screens are not calculated: the bundled data and "
+        "specification do not contain the full model coefficients and inputs. They "
+        "are not treated as passing signals."
+    )
+
+    st.subheader("Metric definitions")
     formula_rows = [
-        ("Gross Profitability", "Gross profit ÷ total assets"),
-        ("Gross Margin (%)", "Gross profit ÷ revenue × 100"),
-        ("Operating Margin (%)", "Operating income ÷ revenue × 100"),
-        ("EBITDA Margin (%)", "(Operating income + depreciation and amortization) ÷ revenue × 100"),
-        ("Net Profit Margin (%)", "Net income ÷ revenue × 100"),
-        ("Return on Assets (%)", "Net income ÷ total assets × 100"),
-        ("Return on Equity (%)", "Net income ÷ total equity × 100"),
-        ("Asset Turnover", "Revenue ÷ total assets"),
-        ("Operating Cash Flow / Assets (%)", "Operating cash flow ÷ total assets × 100"),
-        ("EBIT/TEV (%)", "Operating income ÷ enterprise value × 100"),
-        ("ROC (%)", "Operating income ÷ (total debt + total equity − cash) × 100"),
-        ("EPS (Basic)", "Net income ÷ basic weighted-average shares"),
-        ("Buyback Yield (%)", "(Share repurchases − share issuance) ÷ current market capitalization × 100"),
-        ("Net Equity Issuance (%)", "(Share issuance − share repurchases) ÷ current market capitalization × 100"),
-        ("P/E Ratio", "Current share price ÷ positive trailing EPS"),
-        ("Debt/Equity", "Total debt ÷ total equity"),
-        ("Current Ratio", "Current assets ÷ current liabilities"),
-        ("EPS Growth (%)", "(Current annual EPS − prior annual EPS) ÷ absolute prior annual EPS × 100"),
-        ("FCF Growth (%)", "(Current annual free cash flow − prior annual free cash flow) ÷ absolute prior annual free cash flow × 100"),
-        ("EPS CAGR (%)", "Annualized change from earliest to latest available positive annual EPS over the covered fiscal years"),
-        ("FCF CAGR (%)", "Annualized change from earliest to latest available positive annual free cash flow over the covered fiscal years"),
         ("STA (%)", "(Net income − operating cash flow) ÷ total assets × 100"),
-        ("SNOA (%)", "(Total debt + total equity − cash and short-term investments) ÷ prior-year total assets × 100"),
+        ("SNOA (%)", "[(Total assets − cash) − (total liabilities − total debt)] ÷ total assets × 100"),
+        ("Enterprise Value", "Market capitalization + total debt − cash and short-term investments + preferred stock + minority interest"),
+        ("EBIT/TEV (%)", "Operating income ÷ Enterprise Value × 100"),
+        ("3-Year Geometric ROA (%)", "Geometric mean of annual net income ÷ total assets; all three annual ROAs must be positive"),
+        ("3-Year Geometric ROC (%)", "Geometric mean of annual operating income ÷ (debt + equity − cash); all three ROC values must be positive"),
+        ("3-Year FCFA (%)", "Cumulative FCF over the latest three fiscal years ÷ latest-year total assets × 100"),
+        ("3-Year Gross Margin CAGR (%)", "Annualized change from earliest to latest gross margin over the available 3-year fiscal span"),
+        ("3-Year Gross Margin Stability", "Mean gross margin ÷ population standard deviation over three years; unavailable when the deviation is zero or data is incomplete"),
+        ("FS_SCORE (0-10)", "Ten binary checks: ROA>0, FCFTA>0, FCFTA>ROA; debt/assets falls, current ratio rises, net issuance≤0; ROA, FCFTA, gross margin, and asset turnover each improve"),
+        ("Net Equity Issuance (%)", "Net stock issuance (positive issuance, negative repurchases) ÷ current market capitalization × 100"),
+        ("Short Interest Ratio", "Provider-reported current short-interest ratio; not a historical series"),
     ]
     show_table(pd.DataFrame(formula_rows, columns=["Metric", "Formula"]))
 
-    st.subheader("Ranking")
-    st.markdown(
-        "Each metric is converted to a sector-relative percentile. Metric percentiles "
-        "are averaged within five equally weighted screening areas: "
-        "**Accruals and Manipulation**, **Financial Distress**, "
-        "**Value and Franchise**, **Financial Strength**, and "
-        "**Recent Operational Improvements**. STA and SNOA are reverse-ranked "
-        "because lower values indicate better accrual quality. Lower P/E and "
-        "Debt/Equity rank better, while EBIT/TEV, ROC, returns, and growth "
-        "rank higher. Available weights are renormalized for missing groups. A "
-        "company needs at least three available group scores; missing values are "
-        "excluded, not imputed."
-    )
-    with st.expander("Score explanations", expanded=False):
-        for score_name, explanation in SCORE_EXPLANATIONS.items():
-            st.markdown(f"**{score_name}:** {explanation}")
-
-    st.subheader("Calculation policy")
+    st.subheader("Data and interpretation limits")
     st.markdown(
         """
-- **Missing values:** Missing inputs produce no metric. They display as “—”, are excluded from ranks, and are never replaced with zero or an average.
-- **Invalid denominators:** Ratios are omitted when a denominator is missing, zero, or makes the result meaningless. P/E requires positive earnings; ROE and Debt/Equity require positive book equity.
-- **Outlier guards:** P/E above 1000, EPS or FCF growth/CAGR above 1000% or below -1000%, ROC or ROE above 500% in absolute value, Debt/Equity above 50, and Current Ratio above 10 are excluded. EPS and FCF percentage growth are missing when prior-year values are zero or negative.
-- **Invalid growth:** EPS and FCF percentage growth are missing when prior-year EPS or FCF is zero or negative.
-- **Ranking winsorization:** SNOA keeps its raw reported value. Ranking clips sector-relative SNOA values at the 1st and 99th percentiles.
-- **New screening metrics:** EBIT/TEV uses operating income divided by enterprise value, using reported enterprise value or market capitalization plus debt minus cash as a fallback. ROC uses operating income divided by debt plus equity minus cash.
-- **CAGR:** EPS and free-cash-flow CAGRs use the earliest and latest available annual values in the three-year history. Both endpoints must be positive; the number of elapsed fiscal years is used to annualize growth.
-- **Period alignment:** Calculated metrics use the annual fiscal periods provided by the source. Companies with different fiscal year ends are not pooled into calendar periods.
-- **Currency:** Each row carries the provider-reported reporting currency. Ratios use numerator and denominator from the same company; monetary sector comparisons are grouped by currency.
-- **Share counts:** Basic EPS uses net income divided by reported basic weighted-average shares. Counts are used as supplied; split adjustment by the provider is not independently verified and the app applies no additional adjustment.
-- **Restatements:** The provider does not expose a reliable restatement flag in this dataset. The field is missing, rather than marked false; latest revised provider values are used where supplied.
-- **Timestamps and versioning:** Every company row records its calculation timestamp and formula version. The bundled snapshot is static and is not recalculated by the deployed app.
-- **Growth:** Growth uses the absolute prior-period value in the denominator. A zero or missing prior value produces no growth metric.
+- The financial calculations use annual statement data. Geometric ROA/ROC require positive values in all three periods; missing inputs produce unavailable scores.
+- Franchise Power component ranks are calculated across the safety-passed universe. P_FP_3yr is shown only when all five component metrics are available.
+- The enterprise-value calculation uses cash and short-term investments as a proxy for excess cash. Preferred stock and minority interest are included when reported; otherwise treated as zero.
+- The current short-interest ratio is available for most, but not all, companies. Missing issuance or short-interest data cannot pass the smart-money gate.
+- PMAN/Beneish probability is not calculated because the exact probability model was not specified. PFD distress probability is unavailable without daily price/return history and its specified coefficients. No proxy scores are substituted; insider transaction history is absent.
+- Company coverage and reported statement labels vary. These are screening estimates, not audited values or investment advice.
 """
     )
 
