@@ -1,0 +1,4 @@
+Ticker,Error
+AES,No rows returned
+TECH,No rows returned
+VYLR,400 Client Error: Bad Request for url: https://query1.finance.yahoo.com/v8/finance/chart/VYLR?period1=1654041600&period2=1782950400&interval=1d&events=div%2Csplits

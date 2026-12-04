@@ -6,7 +6,6 @@ import streamlit as st
 
 
 DATA_FILE = Path(__file__).parent / "sp500_all_company_metrics.csv"
-HISTORY_FILE = Path(__file__).parent / "sp500_three_year_historical_metrics.csv"
 IDENTIFIER_COLUMNS = ["Company", "Ticker", "Sector", "Reporting Currency"]
 STATUS_COLUMN = "Download Status"
 METRIC_COLUMNS = [
@@ -136,36 +135,28 @@ METADATA_COLUMNS = [
     "Formula Version",
     "Restatement Flag",
 ]
-HISTORY_METRICS = [
-    "Revenue",
-    "Net Income",
-    "EPS (Basic)",
-    "Shares Outstanding",
-    "Free Cash Flow",
-    "Gross Profitability",
-    "Gross Margin (%)",
-    "Operating Margin (%)",
-    "EBITDA Margin (%)",
-    "Net Profit Margin (%)",
-    "Return on Assets (%)",
-    "Return on Equity (%)",
-    "Operating Cash Flow / Assets (%)",
-    "Asset Turnover",
-    "Debt/Equity",
-    "Current Ratio",
-    "EPS Growth (%)",
-    "FCF Growth (%)",
-    "Net Share Issuance (NEQISS, %)",
-    "STA (%)",
-    "SNOA (%)",
-]
 MONETARY_COLUMNS = {"Revenue", "Net Income", "Free Cash Flow"}
 FORMULA_VERSION = "1.8.0"
 SNAPSHOT_LABEL = "November 21, 2026"
 DATA_VERSION = "screening-neqiss-consistency-drawdown-v1-8-2026-12-03"
+BACKTEST_VERSION = "public-backtests-v1-2026-12-04"
+BACKTEST_SUMMARY_FILE = Path(__file__).parent / "sp500_backtest_summary.csv"
+BACKTEST_NAV_FILE = Path(__file__).parent / "sp500_backtest_nav.csv"
+BACKTEST_HOLDINGS_FILE = Path(__file__).parent / "sp500_backtest_holdings.csv"
+BACKTEST_FAILURES_FILE = Path(__file__).parent / "sp500_backtest_price_failures.csv"
+BACKTEST_GROUPS = {
+    "Full QV": ["S1 · Full QV"],
+    "Safety impact": ["S2A · Naive Value", "S2B · Cleansed Value"],
+    "Valuation head-to-head": [
+        "S3A · EBIT/TEV",
+        "S3B · Low P/E",
+        "S3C · ROC + EBIT/TEV",
+    ],
+    "Quality vs. value traps": ["S4A · Cheap Only", "S4B · Cheap + Quality"],
+}
 
 
-st.set_page_config(page_title="S&P 500 Stock Screener", page_icon="📊", layout="wide")
+st.set_page_config(page_title="S&P 500 Strategy Research", page_icon="📊", layout="wide")
 
 
 @st.cache_data
@@ -186,32 +177,6 @@ def load_metrics(data_version: str) -> pd.DataFrame:
     for column in METRIC_COLUMNS:
         data[column] = pd.to_numeric(data[column], errors="coerce")
     return data
-
-
-@st.cache_data
-def load_history(data_version: str) -> pd.DataFrame:
-    if not HISTORY_FILE.is_file():
-        raise FileNotFoundError(f"Historical dataset not found: {HISTORY_FILE.name}")
-
-    data = pd.read_csv(HISTORY_FILE)
-    required = {
-        "Company",
-        "Ticker",
-        "Sector",
-        "Reporting Currency",
-        "Fiscal Year",
-        *HISTORY_METRICS,
-        *METADATA_COLUMNS,
-    }
-    missing = required.difference(data.columns)
-    if missing:
-        raise ValueError(
-            f"Historical dataset is missing columns: {', '.join(sorted(missing))}"
-        )
-    data["Fiscal Year"] = pd.to_numeric(data["Fiscal Year"], errors="coerce")
-    for column in HISTORY_METRICS:
-        data[column] = pd.to_numeric(data[column], errors="coerce")
-    return data.dropna(subset=["Fiscal Year"])
 
 
 def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
@@ -368,7 +333,154 @@ def show_table(data: pd.DataFrame, *, height: int | None = None) -> None:
     )
 
 
-st.title("S&P 500 Stock Screener")
+@st.cache_data
+def load_backtests(backtest_version: str) -> tuple[pd.DataFrame, ...]:
+    required_files = (
+        BACKTEST_SUMMARY_FILE,
+        BACKTEST_NAV_FILE,
+        BACKTEST_HOLDINGS_FILE,
+        BACKTEST_FAILURES_FILE,
+    )
+    missing_files = [path.name for path in required_files if not path.is_file()]
+    if missing_files:
+        raise FileNotFoundError(f"Backtest data not found: {', '.join(missing_files)}")
+
+    summary = pd.read_csv(BACKTEST_SUMMARY_FILE)
+    nav = pd.read_csv(BACKTEST_NAV_FILE, parse_dates=["Date"])
+    holdings = pd.read_csv(
+        BACKTEST_HOLDINGS_FILE, parse_dates=["Rebalance Date", "Fiscal Date"]
+    )
+    failures = pd.read_csv(BACKTEST_FAILURES_FILE)
+    if "Strategy" not in summary or "Date" not in nav or "Strategy" not in holdings:
+        raise ValueError("Backtest data files are missing required columns.")
+    return summary, nav, holdings, failures
+
+
+def render_backtesting(universe_size: int) -> None:
+    try:
+        summary, nav, holdings, failures = load_backtests(BACKTEST_VERSION)
+    except (FileNotFoundError, ValueError, pd.errors.ParserError) as error:
+        st.error(f"Could not load backtest results: {error}")
+        return
+
+    strategy_summary = summary[summary["Strategy"].ne("S&P 500 (SPY)")].copy()
+    price_coverage = max(universe_size - len(failures), 0)
+    overview = st.columns(3)
+    overview[0].metric(
+        "Price history coverage", f"{price_coverage:,} / {universe_size:,}"
+    )
+    overview[1].metric("Portfolio variants", f"{len(strategy_summary):,}")
+    overview[2].metric("Rebalance schedule", "Annual · June 30")
+    st.warning(
+        "Public-data approximation, not a point-in-time institutional backtest. "
+        "It uses today's S&P 500 constituents retrospectively (survivorship bias), "
+        "latest provider statements with a 180-day reporting lag (possible restatements "
+        "and imperfect filing dates), Yahoo adjusted prices, and SPY as the index proxy. "
+        "Trading costs, taxes, and market impact are not modeled. Strategy 1 and "
+        "Strategy 4B have shorter valid histories because older trend observations "
+        "are unavailable; their actual test dates are shown below."
+    )
+    if not failures.empty:
+        with st.expander("Price-history coverage gaps", expanded=False):
+            show_table(failures)
+
+    group_tabs = st.tabs(list(BACKTEST_GROUPS))
+    for tab, (group_name, strategies) in zip(group_tabs, BACKTEST_GROUPS.items()):
+        with tab:
+            group_summary = strategy_summary[
+                strategy_summary["Strategy"].isin(strategies)
+            ].copy()
+            summary_columns = [
+                "Strategy",
+                "Start Date",
+                "End Date",
+                "Years Analyzed",
+                "CAGR (%)",
+                "Volatility (%)",
+                "Sharpe Ratio",
+                "Sortino Ratio",
+                "Maximum Drawdown (%)",
+                "Benchmark Return (%)",
+                "Excess Return (%)",
+                "Holding Win Rate (%)",
+            ]
+            st.caption(
+                "Returns, risk, and win rates use each strategy's available invested "
+                "period. Holding win rate is the share of selected stocks that beat "
+                "SPY during their next annual holding period. Sharpe and Sortino use "
+                "daily adjusted returns and a 0% risk-free/target rate."
+            )
+            show_table(group_summary[summary_columns])
+
+            selected_strategy = st.selectbox(
+                "Strategy details",
+                strategies,
+                key=f"backtest_strategy_{group_name}",
+            )
+            nav_data = nav.set_index("Date")
+            strategy_nav = nav_data[selected_strategy].dropna()
+            if strategy_nav.empty:
+                st.info("No invested-period NAV is available for this strategy.")
+                continue
+            start_date = strategy_nav.index[0]
+            benchmark_nav = nav_data["S&P 500 (SPY)"].loc[start_date:]
+            benchmark_nav = benchmark_nav / benchmark_nav.iloc[0] * 100
+            chart = pd.DataFrame(
+                {
+                    selected_strategy: strategy_nav / strategy_nav.iloc[0] * 100,
+                    "S&P 500 (SPY)": benchmark_nav,
+                }
+            ).dropna()
+            st.line_chart(
+                chart,
+                x_label="Date",
+                y_label="Growth of 100",
+                height=360,
+            )
+
+            strategy_holdings = holdings[
+                holdings["Strategy"].eq(selected_strategy)
+            ].copy()
+            if strategy_holdings.empty:
+                st.info("No weighted holdings are available for this strategy.")
+                continue
+            rebalance_dates = sorted(
+                strategy_holdings["Rebalance Date"].dropna().unique()
+            )
+            selected_date = st.selectbox(
+                "Rebalance holdings",
+                rebalance_dates,
+                format_func=lambda value: pd.Timestamp(value).strftime("%Y-%m-%d"),
+                key=f"backtest_date_{group_name}",
+            )
+            date_holdings = strategy_holdings[
+                strategy_holdings["Rebalance Date"].eq(selected_date)
+            ]
+            holding_columns = [
+                "Company",
+                "Ticker",
+                "Sector",
+                "Weight (%)",
+                "EBIT/TEV (%)",
+                "P/E Ratio",
+                "ROC (%)",
+                "Gross Profitability",
+                "EPS Trend Consistency (0-1)",
+                "FCF Trend Consistency (0-1)",
+                "Current Ratio",
+                "Net Share Issuance (NEQISS, %)",
+            ]
+            show_table(date_holdings[holding_columns], height=400)
+            st.download_button(
+                "Download these holdings",
+                data=date_holdings[holding_columns].to_csv(index=False).encode("utf-8"),
+                file_name=f"{selected_strategy.split(' · ')[0].lower()}_holdings.csv",
+                mime="text/csv",
+                key=f"backtest_download_{group_name}",
+            )
+
+
+st.title("S&P 500 Strategy Research")
 st.caption(
     f"Financial statement snapshot: {SNAPSHOT_LABEL}. This is not live market data "
     "or investment advice."
@@ -376,7 +488,6 @@ st.caption(
 
 try:
     metrics = load_metrics(DATA_VERSION)
-    history = load_history(DATA_VERSION)
 except (FileNotFoundError, ValueError, pd.errors.ParserError) as error:
     st.error(f"Could not load stock data: {error}")
     st.stop()
@@ -385,65 +496,69 @@ successful = metrics[STATUS_COLUMN].eq("OK")
 sectors = sorted(metrics["Sector"].dropna().astype(str).unique())
 metrics = add_rankings(metrics)
 
-st.sidebar.header("Active screen")
-include_download_issues = st.sidebar.checkbox("Include incomplete download rows", value=False)
-selected_sectors = st.sidebar.multiselect("Sectors", sectors, default=sectors)
-visible_ranking_columns = [
-    column
-    for column in RANKING_COLUMNS
-    if column != "Sector Rank" or len(selected_sectors) == 1
-]
-screen = metrics.copy()
-if not include_download_issues:
-    screen = screen[successful]
-if selected_sectors:
-    screen = screen[screen["Sector"].isin(selected_sectors)]
-else:
-    screen = screen.iloc[0:0]
-
-selected_metrics = []
-with st.sidebar.expander("Metric filters", expanded=False):
-    for group_name, group_metrics in FILTER_GROUPS.items():
-        with st.expander(group_name, expanded=False):
-            group_selection = st.multiselect(
-                "Metrics",
-                group_metrics,
-                key=f"filter_select_{group_name}",
-                label_visibility="collapsed",
-            )
-            for metric in group_selection:
-                values = metrics[metric].dropna()
-                if values.empty:
-                    st.caption(f"{metric}: no reported values")
-                    screen = screen.iloc[0:0]
-                    continue
-
-                low, high = float(values.min()), float(values.max())
-                if low == high:
-                    st.caption(f"{metric}: {low:.3g} (only reported value)")
-                    screen = screen[screen[metric].eq(low)]
-                    continue
-
-                selected_range = st.slider(
-                    metric,
-                    min_value=low,
-                    max_value=high,
-                    value=(low, high),
-                    key=f"range_{group_name}_{metric}",
-                    help="Range is based on all available records, before other filters.",
-                )
-                screen = screen[
-                    screen[metric].notna()
-                    & screen[metric].between(selected_range[0], selected_range[1])
-                ]
-                selected_metrics.append(metric)
-
 section = st.radio(
     "Section",
-    ["Overview", "Stock Screener", "Methodology"],
+    ["Overview", "Backtesting", "Methodology"],
     horizontal=True,
     label_visibility="collapsed",
 )
+
+visible_ranking_columns = [
+    column
+    for column in RANKING_COLUMNS
+    if column != "Sector Rank"
+]
+screen = metrics[successful].copy()
+if section == "Overview":
+    st.sidebar.header("Overview filters")
+    st.sidebar.caption("These filters apply only to the Overview section.")
+    include_download_issues = st.sidebar.checkbox(
+        "Include incomplete download rows", value=False
+    )
+    selected_sectors = st.sidebar.multiselect("Sectors", sectors, default=sectors)
+    if include_download_issues:
+        screen = metrics.copy()
+    if selected_sectors:
+        screen = screen[screen["Sector"].isin(selected_sectors)]
+    else:
+        screen = screen.iloc[0:0]
+    if len(selected_sectors) == 1:
+        visible_ranking_columns.append("Sector Rank")
+
+    with st.sidebar.expander("Metric filters", expanded=False):
+        for group_name, group_metrics in FILTER_GROUPS.items():
+            with st.expander(group_name, expanded=False):
+                group_selection = st.multiselect(
+                    "Metrics",
+                    group_metrics,
+                    key=f"filter_select_{group_name}",
+                    label_visibility="collapsed",
+                )
+                for metric in group_selection:
+                    values = metrics[metric].dropna()
+                    if values.empty:
+                        st.caption(f"{metric}: no reported values")
+                        screen = screen.iloc[0:0]
+                        continue
+
+                    low, high = float(values.min()), float(values.max())
+                    if low == high:
+                        st.caption(f"{metric}: {low:.3g} (only reported value)")
+                        screen = screen[screen[metric].eq(low)]
+                        continue
+
+                    selected_range = st.slider(
+                        metric,
+                        min_value=low,
+                        max_value=high,
+                        value=(low, high),
+                        key=f"range_{group_name}_{metric}",
+                        help="Range is based on all available records, before other filters.",
+                    )
+                    screen = screen[
+                        screen[metric].notna()
+                        & screen[metric].between(selected_range[0], selected_range[1])
+                    ]
 
 if section == "Overview":
     st.header("Overview")
@@ -570,204 +685,9 @@ if section == "Overview":
             height=500,
         )
 
-elif section == "Stock Screener":
-    st.header("Stock Screener")
-    st.caption(f"{len(screen):,} of {len(metrics):,} companies pass the active filters.")
-    with st.expander("How the scores work", expanded=False):
-        for score_name, explanation in SCORE_EXPLANATIONS.items():
-            st.markdown(f"**{score_name}:** {explanation}")
-    normalization = st.sidebar.selectbox(
-        "Advanced comparison columns",
-        ["None", "Percentile rank (0–100)", "Z-score"],
-    )
-
-    summary_columns = [
-        "Company",
-        "Ticker",
-        "Sector",
-        "Overall Rank",
-        "Price Drawdown Review",
-        *(
-            ["Sector Rank"]
-            if "Sector Rank" in visible_ranking_columns
-            else []
-        ),
-        "Composite Score",
-        "Accruals and Manipulation Score",
-        "Financial Distress Score",
-        "Value and Franchise Score",
-        "Financial Strength Score",
-        "Recent Operational Improvements Score",
-    ]
-    result = screen[
-        IDENTIFIER_COLUMNS + visible_ranking_columns + METRIC_COLUMNS
-    ].copy()
-    if normalization == "Percentile rank (0–100)":
-        for metric in selected_metrics or METRIC_COLUMNS:
-            values = pd.to_numeric(metrics[metric], errors="coerce").where(successful)
-            lower_is_better = metric in {"P/E Ratio", "Debt/Equity"}
-            overall_score = values.rank(pct=True, ascending=not lower_is_better) * 100
-            sector_score = values.groupby(
-                metrics["Sector"], dropna=False
-            ).rank(pct=True, ascending=not lower_is_better) * 100
-
-            if metric == "Current Ratio":
-                sector_medians = values.groupby(
-                    metrics["Sector"], dropna=False
-                ).transform("median")
-                sector_relative = -(values - sector_medians).abs()
-                sector_score = sector_relative.groupby(
-                    metrics["Sector"], dropna=False
-                ).rank(pct=True) * 100
-                overall_median = values.median()
-                overall_score = -(values - overall_median).abs()
-                overall_score = overall_score.rank(pct=True) * 100
-
-            result[f"{metric} Sector Percentile"] = sector_score.reindex(result.index)
-            result[f"{metric} Overall Percentile"] = overall_score.reindex(result.index)
-    elif normalization == "Z-score":
-        for metric in selected_metrics or METRIC_COLUMNS:
-            deviation = metrics[metric].std()
-            if pd.isna(deviation) or deviation == 0:
-                result[f"{metric} Z-Score"] = np.nan
-            else:
-                result[f"{metric} Z-Score"] = (
-                    result[metric] - metrics[metric].mean()
-                ) / deviation
-
-    result = result.sort_values(
-        ["Overall Rank", "Ticker"], kind="stable", na_position="last"
-    ).reset_index(drop=True)
-    summary = result[
-        [column for column in summary_columns if column in result.columns]
-    ]
-
-    summary_tab, full_tab = st.tabs(["Screening summary", "All metrics"])
-    with summary_tab:
-        show_table(summary, height=500)
-    with full_tab:
-        show_table(result, height=500)
-
-    if not result.empty:
-        st.subheader("Selected company")
-        company_options = [
-            f"{row['Ticker']} — {row['Company']}"
-            for _, row in result.iterrows()
-        ]
-        selected_company_label = st.selectbox(
-            "Company",
-            company_options,
-            label_visibility="collapsed",
-        )
-        selected_ticker = selected_company_label.split(" — ", 1)[0]
-        selected_row = result[result["Ticker"].astype(str).eq(selected_ticker)].iloc[0]
-
-        score_items = [
-            ("Accrual/manipulation", "Accruals and Manipulation Score"),
-            ("Financial distress", "Financial Distress Score"),
-            ("Value/franchise", "Value and Franchise Score"),
-            ("Financial strength", "Financial Strength Score"),
-            ("Recent improvements", "Recent Operational Improvements Score"),
-        ]
-        score_columns = st.columns(len(score_items))
-        for column, (label, score_column) in zip(score_columns, score_items):
-            with column:
-                st.metric(label, format_number(selected_row.get(score_column)))
-
-        st.caption("All calculated metrics")
-        show_table(
-            selected_row[["Ticker", "Company", "Sector", *METRIC_COLUMNS]]
-            .to_frame()
-            .T,
-            height=310,
-        )
-
-    st.download_button(
-        "Download passing screen as CSV",
-        data=result.to_csv(index=False, na_rep="").encode("utf-8"),
-        file_name="sp500_screen_results.csv",
-        mime="text/csv",
-        disabled=result.empty,
-    )
-
-    with st.expander("Three-year historical trends", expanded=False):
-        history_tickers = sorted(history["Ticker"].dropna().astype(str).unique())
-        history_companies = (
-            history.drop_duplicates("Ticker").set_index("Ticker")["Company"].fillna("")
-        )
-        controls = st.columns(3)
-        ticker = controls[0].selectbox(
-            "Company",
-            history_tickers,
-            format_func=lambda value: f"{value} — {history_companies.get(value, value)}",
-        )
-        history_metric = controls[1].selectbox("Historical metric", HISTORY_METRICS)
-        comparison_sector = controls[2].selectbox(
-            "Sector comparison",
-            ["No comparison", *sorted(history["Sector"].dropna().astype(str).unique())],
-        )
-
-        company_history = history[history["Ticker"].astype(str).eq(ticker)].sort_values(
-            "Fiscal Year"
-        )
-        chart_history = company_history.dropna(subset=[history_metric])
-        if chart_history.empty:
-            st.info(f"No {history_metric} observations are available for this company.")
-        else:
-            chart_values = chart_history.set_index("Fiscal Year")[[history_metric]].copy()
-            chart_label = history_metric
-            if history_metric in MONETARY_COLUMNS:
-                currency = chart_history["Reporting Currency"].dropna()
-                currency_label = currency.iloc[0] if not currency.empty else "Currency"
-                maximum = chart_values[history_metric].abs().max()
-                divisor, suffix = next(
-                    (
-                        (threshold, unit)
-                        for threshold, unit in (
-                            (1_000_000_000_000, "T"),
-                            (1_000_000_000, "B"),
-                            (1_000_000, "M"),
-                            (1_000, "K"),
-                        )
-                        if maximum >= threshold
-                    ),
-                    (1, ""),
-                )
-                chart_values[history_metric] /= divisor
-                chart_label = f"{history_metric} ({currency_label} {suffix})".strip()
-            st.line_chart(
-                chart_values,
-                x_label="Fiscal year",
-                y_label=chart_label,
-            )
-            show_table(chart_history[["Fiscal Year", history_metric]].reset_index(drop=True))
-
-        if comparison_sector != "No comparison":
-            selected_year = company_history["Fiscal Year"].max()
-            peers = history[
-                history["Sector"].eq(comparison_sector)
-                & history["Fiscal Year"].eq(selected_year)
-            ][["Company", "Ticker", "Reporting Currency", history_metric]].dropna(
-                subset=[history_metric]
-            )
-            st.caption(
-                f"Sector comparison for fiscal year {int(selected_year)}. "
-                "Monetary values are kept separate by reporting currency."
-            )
-            for currency, currency_peers in peers.groupby("Reporting Currency", dropna=False):
-                st.markdown(f"**{currency if pd.notna(currency) else 'Currency unavailable'}**")
-                show_table(
-                    currency_peers.sort_values(
-                        history_metric, ascending=False, kind="stable"
-                    ).reset_index(drop=True)
-                )
-
-    st.download_button(
-        "Download three-year history as CSV",
-        data=history.to_csv(index=False, na_rep="").encode("utf-8"),
-        file_name="sp500_three_year_historical_metrics.csv",
-        mime="text/csv",
-    )
+elif section == "Backtesting":
+    st.header("Backtesting")
+    render_backtesting(len(metrics))
 
 else:
     st.header("Methodology")
