@@ -11,6 +11,7 @@ IDENTIFIER_COLUMNS = ["Company", "Ticker", "Sector", "Reporting Currency"]
 STATUS_COLUMN = "Download Status"
 METRIC_COLUMNS = [
     "Gross Profitability",
+    "Gross Margin Stability (0-1)",
     "Gross Margin (%)",
     "Operating Margin (%)",
     "EBITDA Margin (%)",
@@ -24,13 +25,15 @@ METRIC_COLUMNS = [
     "EPS (Basic)",
     "Buyback Yield (%)",
     "Net Equity Issuance (%)",
+    "Net Share Issuance (NEQISS, %)",
     "P/E Ratio",
     "Debt/Equity",
     "Current Ratio",
     "EPS Growth (%)",
     "FCF Growth (%)",
-    "EPS CAGR (%)",
-    "FCF CAGR (%)",
+    "EPS Trend Consistency (0-1)",
+    "FCF Trend Consistency (0-1)",
+    "Trailing 1-Year Price Return (%)",
     "STA (%)",
     "SNOA (%)",
 ]
@@ -40,6 +43,7 @@ FILTER_GROUPS = {
         "Debt/Equity",
         "Current Ratio",
         "Operating Cash Flow / Assets (%)",
+        "Trailing 1-Year Price Return (%)",
     ],
     "Value and Franchise": [
         "P/E Ratio",
@@ -55,14 +59,16 @@ FILTER_GROUPS = {
     "Financial Strength": [
         "Return on Assets (%)",
         "Gross Profitability",
+        "Gross Margin Stability (0-1)",
         "Current Ratio",
         "Return on Equity (%)",
+        "Net Share Issuance (NEQISS, %)",
     ],
     "Recent Operational Improvements": [
         "EPS Growth (%)",
         "FCF Growth (%)",
-        "EPS CAGR (%)",
-        "FCF CAGR (%)",
+        "EPS Trend Consistency (0-1)",
+        "FCF Trend Consistency (0-1)",
     ],
 }
 RANKING_GROUPS = {
@@ -84,14 +90,16 @@ RANKING_GROUPS = {
     "Financial Strength": [
         ("Return on Assets (%)", True),
         ("Gross Profitability", True),
+        ("Gross Margin Stability (0-1)", True),
         ("Current Ratio", "sector_median"),
         ("Return on Equity (%)", True),
+        ("Net Share Issuance (NEQISS, %)", False),
     ],
     "Recent Operational Improvements": [
         ("EPS Growth (%)", True),
         ("FCF Growth (%)", True),
-        ("EPS CAGR (%)", True),
-        ("FCF CAGR (%)", True),
+        ("EPS Trend Consistency (0-1)", True),
+        ("FCF Trend Consistency (0-1)", True),
     ],
 }
 RANKING_WEIGHTS = {
@@ -101,18 +109,29 @@ RANKING_WEIGHTS = {
     "Financial Strength": 0.20,
     "Recent Operational Improvements": 0.20,
 }
+RANKING_FACTOR_WEIGHTS = {
+    "Financial Strength": {
+        "Gross Profitability": 0.30,
+        "Gross Margin Stability (0-1)": 0.30,
+        "Return on Assets (%)": 0.10,
+        "Current Ratio": 0.10,
+        "Return on Equity (%)": 0.10,
+        "Net Share Issuance (NEQISS, %)": 0.10,
+    }
+}
 SCORE_EXPLANATIONS = {
     "Composite Score": "Average of the available screening group scores; each group has an equal 20% weight.",
     "Accruals and Manipulation Score": "Average of sector percentiles for STA and SNOA. Lower values score better.",
     "Financial Distress Score": "Average of lower-is-better Debt/Equity, Current Ratio near the sector median, and higher Operating Cash Flow/Assets.",
     "Value and Franchise Score": "Average of lower P/E, plus higher EBIT/TEV, ROC, and Asset Turnover.",
-    "Financial Strength Score": "Average of ROA, Gross Profitability, median-relative Current Ratio, and ROE.",
-    "Recent Operational Improvements Score": "Average of sector percentiles for EPS Growth, FCF Growth, EPS CAGR, and FCF CAGR.",
+    "Financial Strength Score": "Gross Profitability and Gross Margin Stability each receive 30%; ROA, median-relative Current Ratio, ROE, and lower Net Share Issuance each receive 10%.",
+    "Recent Operational Improvements Score": "Average of sector percentiles for EPS and FCF annual growth and three-year trend consistency.",
 }
 RANKING_COLUMNS = [
     "Overall Rank",
     "Sector Rank",
     "Composite Score",
+    "Price Drawdown Review",
     *[f"{group} Score" for group in RANKING_GROUPS],
 ]
 METADATA_COLUMNS = [
@@ -124,6 +143,7 @@ HISTORY_METRICS = [
     "Revenue",
     "Net Income",
     "EPS (Basic)",
+    "Shares Outstanding",
     "Free Cash Flow",
     "Gross Profitability",
     "Gross Margin (%)",
@@ -138,20 +158,21 @@ HISTORY_METRICS = [
     "Current Ratio",
     "EPS Growth (%)",
     "FCF Growth (%)",
+    "Net Share Issuance (NEQISS, %)",
     "STA (%)",
     "SNOA (%)",
 ]
 MONETARY_COLUMNS = {"Revenue", "Net Income", "Free Cash Flow"}
-FORMULA_VERSION = "1.7.0"
-SNAPSHOT_LABEL = "November 24, 2026"
-DATA_VERSION = "screening-cagr-v1-7-2026-11-24"
+FORMULA_VERSION = "1.8.0"
+SNAPSHOT_LABEL = "November 21, 2026"
+DATA_VERSION = "screening-neqiss-consistency-drawdown-v1-8-2026-12-03"
 
 
 st.set_page_config(page_title="S&P 500 Stock Screener", page_icon="📊", layout="wide")
 
 
 @st.cache_data
-def load_metrics(_data_version: str) -> pd.DataFrame:
+def load_metrics(data_version: str) -> pd.DataFrame:
     if not DATA_FILE.is_file():
         raise FileNotFoundError(f"Dataset not found: {DATA_FILE.name}")
 
@@ -171,7 +192,7 @@ def load_metrics(_data_version: str) -> pd.DataFrame:
 
 
 @st.cache_data
-def load_history(_data_version: str) -> pd.DataFrame:
+def load_history(data_version: str) -> pd.DataFrame:
     if not HISTORY_FILE.is_file():
         raise FileNotFoundError(f"Historical dataset not found: {HISTORY_FILE.name}")
 
@@ -200,9 +221,19 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
     ranked = data.copy()
     usable = ranked[STATUS_COLUMN].eq("OK")
     group_scores = pd.DataFrame(index=ranked.index)
+    price_returns = pd.to_numeric(
+        ranked["Trailing 1-Year Price Return (%)"], errors="coerce"
+    )
+    ranked["Price Drawdown Review"] = pd.Series(
+        pd.NA, index=ranked.index, dtype="boolean"
+    )
+    has_price_return = price_returns.notna()
+    ranked.loc[has_price_return, "Price Drawdown Review"] = (
+        price_returns.loc[has_price_return] < -50
+    )
 
     for group_name, factors in RANKING_GROUPS.items():
-        factor_scores = []
+        factor_scores = {}
         for metric, direction in factors:
             values = pd.to_numeric(ranked[metric], errors="coerce").where(usable)
             if metric in {"P/E Ratio", "Debt/Equity", "Current Ratio"}:
@@ -217,7 +248,7 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
                 values = values.where(values.abs() <= 500)
             if metric == "ROC (%)":
                 values = values.where(values.abs() <= 500)
-            if metric in {"EPS Growth (%)", "FCF Growth (%)", "EPS CAGR (%)", "FCF CAGR (%)"}:
+            if metric in {"EPS Growth (%)", "FCF Growth (%)"}:
                 values = values.where(values.between(-1000, 1000))
             if metric == "EBIT/TEV (%)":
                 values = values.where(values.abs() <= 500)
@@ -242,11 +273,18 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
                 score = values.groupby(
                     ranked["Sector"], dropna=False
                 ).rank(pct=True, ascending=bool(direction)) * 100
-            factor_scores.append(score)
+            factor_scores[metric] = score
 
-        group_scores[f"{group_name} Score"] = pd.concat(
-            factor_scores, axis=1
-        ).mean(axis=1)
+        factor_frame = pd.DataFrame(factor_scores, index=ranked.index)
+        factor_weights = pd.Series(
+            RANKING_FACTOR_WEIGHTS.get(group_name, {}),
+            dtype=float,
+        ).reindex(factor_frame.columns).fillna(1.0)
+        available_weights = factor_frame.notna().mul(factor_weights).sum(axis=1)
+        weighted_factors = factor_frame.mul(factor_weights, axis=1).sum(axis=1)
+        group_scores[f"{group_name} Score"] = (
+            weighted_factors / available_weights.replace(0, np.nan)
+        )
 
     ranked = pd.concat([ranked, group_scores], axis=1)
     score_weights = pd.Series(
@@ -449,6 +487,7 @@ if section == "Overview":
         "Ticker",
         "Sector",
         "Overall Rank",
+        "Price Drawdown Review",
         *(
             ["Sector Rank"]
             if "Sector Rank" in visible_ranking_columns
@@ -475,6 +514,7 @@ if section == "Overview":
             "Company",
             "Ticker",
             "Sector",
+            "Price Drawdown Review",
             *[
                 column
                 for column in METRIC_COLUMNS
@@ -549,6 +589,7 @@ elif section == "Stock Screener":
         "Ticker",
         "Sector",
         "Overall Rank",
+        "Price Drawdown Review",
         *(
             ["Sector Rank"]
             if "Sector Rank" in visible_ranking_columns
@@ -741,6 +782,7 @@ else:
     st.subheader("Metric dictionary")
     formula_rows = [
         ("Gross Profitability", "Gross profit ÷ total assets"),
+        ("Gross Margin Stability (0-1)", "Mean of the last three annual gross margins ÷ (mean + population standard deviation); higher is more stable"),
         ("Gross Margin (%)", "Gross profit ÷ revenue × 100"),
         ("Operating Margin (%)", "Operating income ÷ revenue × 100"),
         ("EBITDA Margin (%)", "(Operating income + depreciation and amortization) ÷ revenue × 100"),
@@ -754,13 +796,16 @@ else:
         ("EPS (Basic)", "Net income ÷ basic weighted-average shares"),
         ("Buyback Yield (%)", "(Share repurchases − share issuance) ÷ current market capitalization × 100"),
         ("Net Equity Issuance (%)", "(Share issuance − share repurchases) ÷ current market capitalization × 100"),
+        ("Net Share Issuance (NEQISS, %)", "(Shares outstanding this year − prior-year shares outstanding) ÷ prior-year shares outstanding × 100"),
         ("P/E Ratio", "Current share price ÷ positive trailing EPS"),
         ("Debt/Equity", "Total debt ÷ total equity"),
         ("Current Ratio", "Current assets ÷ current liabilities"),
         ("EPS Growth (%)", "(Current annual EPS − prior annual EPS) ÷ absolute prior annual EPS × 100"),
         ("FCF Growth (%)", "(Current annual free cash flow − prior annual free cash flow) ÷ absolute prior annual free cash flow × 100"),
-        ("EPS CAGR (%)", "Annualized change from earliest to latest available positive annual EPS over the covered fiscal years"),
-        ("FCF CAGR (%)", "Annualized change from earliest to latest available positive annual free cash flow over the covered fiscal years"),
+        ("EPS Trend Consistency (0-1)", "1 if EPS rises in both consecutive years; 0.5 if latest EPS exceeds the value two years earlier but the trend was not monotonic; otherwise 0"),
+        ("FCF Trend Consistency (0-1)", "Same consistency score applied to free cash flow"),
+        ("Trailing 1-Year Price Return (%)", "Provider-reported 52-week price change × 100"),
+        ("Price Drawdown Review", "True when trailing 1-year price return is below −50%; review flag only, not an automatic exclusion"),
         ("STA (%)", "(Net income − operating cash flow) ÷ total assets × 100"),
         ("SNOA (%)", "(Total debt + total equity − cash and short-term investments) ÷ prior-year total assets × 100"),
     ]
@@ -773,7 +818,10 @@ else:
         "**Accruals and Manipulation**, **Financial Distress**, "
         "**Value and Franchise**, **Financial Strength**, and "
         "**Recent Operational Improvements**. STA and SNOA are reverse-ranked "
-        "because lower values indicate better accrual quality. Lower P/E and "
+        "because lower values indicate better accrual quality. Within Financial "
+        "Strength, Gross Profitability and Gross Margin Stability receive 30% each; "
+        "ROA, median-relative Current Ratio, ROE, and lower Net Share Issuance receive "
+        "10% each. Lower P/E and "
         "Debt/Equity rank better, while EBIT/TEV, ROC, returns, and growth "
         "rank higher. Available weights are renormalized for missing groups. A "
         "company needs at least three available group scores; missing values are "
@@ -788,14 +836,16 @@ else:
         """
 - **Missing values:** Missing inputs produce no metric. They display as “—”, are excluded from ranks, and are never replaced with zero or an average.
 - **Invalid denominators:** Ratios are omitted when a denominator is missing, zero, or makes the result meaningless. P/E requires positive earnings; ROE and Debt/Equity require positive book equity.
-- **Outlier guards:** P/E above 1000, EPS or FCF growth/CAGR above 1000% or below -1000%, ROC or ROE above 500% in absolute value, Debt/Equity above 50, and Current Ratio above 10 are excluded. EPS and FCF percentage growth are missing when prior-year values are zero or negative.
+- **Outlier guards:** P/E above 1000, EPS or FCF growth above 1000% or below -1000%, ROC or ROE above 500% in absolute value, Debt/Equity above 50, and Current Ratio above 10 are excluded. EPS and FCF percentage growth are missing when prior-year values are zero or negative.
 - **Invalid growth:** EPS and FCF percentage growth are missing when prior-year EPS or FCF is zero or negative.
 - **Ranking winsorization:** SNOA keeps its raw reported value. Ranking clips sector-relative SNOA values at the 1st and 99th percentiles.
 - **New screening metrics:** EBIT/TEV uses operating income divided by enterprise value, using reported enterprise value or market capitalization plus debt minus cash as a fallback. ROC uses operating income divided by debt plus equity minus cash.
-- **CAGR:** EPS and free-cash-flow CAGRs use the earliest and latest available annual values in the three-year history. Both endpoints must be positive; the number of elapsed fiscal years is used to annualize growth.
+- **Trend consistency:** EPS and FCF use the latest three annual observations. Score 1 requires two consecutive increases; 0.5 means positive net growth over two years despite a dip; 0 means no positive two-year growth. Fewer than three valid observations are unscored.
 - **Period alignment:** Calculated metrics use the annual fiscal periods provided by the source. Companies with different fiscal year ends are not pooled into calendar periods.
 - **Currency:** Each row carries the provider-reported reporting currency. Ratios use numerator and denominator from the same company; monetary sector comparisons are grouped by currency.
-- **Share counts:** Basic EPS uses net income divided by reported basic weighted-average shares. Counts are used as supplied; split adjustment by the provider is not independently verified and the app applies no additional adjustment.
+- **Share counts:** NEQISS uses balance-sheet Ordinary Shares Number, falling back to Share Issued when unavailable. Positive values indicate net share issuance; negative values indicate a reduction in shares. Basic EPS uses reported basic weighted-average shares. Provider split adjustments are not independently verified.
+- **Gross-margin stability:** Requires three annual observations and a positive mean margin. It is calculated as mean margin divided by mean margin plus population standard deviation; higher values indicate more stable margins.
+- **Price drawdown:** The static 1-year return uses the provider-reported 52-week change. Returns below −50% are flagged for review, not automatically excluded. Price data is not refreshed by the deployed app.
 - **Restatements:** The provider does not expose a reliable restatement flag in this dataset. The field is missing, rather than marked false; latest revised provider values are used where supplied.
 - **Timestamps and versioning:** Every company row records its calculation timestamp and formula version. The bundled snapshot is static and is not recalculated by the deployed app.
 - **Growth:** Growth uses the absolute prior-period value in the denominator. A zero or missing prior value produces no growth metric.

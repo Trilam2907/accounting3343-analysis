@@ -18,7 +18,12 @@ UNIVERSE_FILE = Path(
 )
 OUTPUT_SNAPSHOT = ROOT / "sp500_all_company_metrics.csv"
 OUTPUT_HISTORY = ROOT / "sp500_three_year_historical_metrics.csv"
-FORMULA_VERSION = "1.7.0"
+FORMULA_VERSION = "1.8.0"
+SHARE_COUNT_ALIASES = [
+    "Ordinary Shares Number",
+    "Common Stock Shares Outstanding",
+    "Share Issued",
+]
 
 
 def statement(frame):
@@ -76,42 +81,27 @@ def growth(current, prior, minimum_prior=0.01, maximum=1000.0):
     return value
 
 
-def cagr(current, initial, years, minimum_initial=0.01, maximum=1000.0):
-    if pd.isna(current) or pd.isna(initial) or pd.isna(years):
+def trend_consistency(values):
+    if len(values) < 3 or any(pd.isna(value) for value in values[:3]):
         return np.nan
-    if float(current) <= 0 or float(initial) < minimum_initial or float(years) <= 0:
-        return np.nan
-    value = ((float(current) / float(initial)) ** (1 / float(years)) - 1) * 100
-    if not np.isfinite(value) or value > maximum:
-        return np.nan
-    return value
+    latest, middle, oldest = (float(value) for value in values[:3])
+    if latest > middle > oldest:
+        return 1.0
+    return 0.5 if latest > oldest else 0.0
 
 
-def period_years(frame, earlier_column):
-    if frame is None or frame.empty or frame.shape[1] <= earlier_column:
+def gross_margin_stability(values):
+    valid = np.asarray(
+        [float(value) for value in values[:3] if not pd.isna(value)],
+        dtype=float,
+    )
+    if len(valid) < 3:
         return np.nan
-    try:
-        latest_year = pd.Timestamp(frame.columns[0]).year
-        earlier_year = pd.Timestamp(frame.columns[earlier_column]).year
-        return latest_year - earlier_year
-    except (TypeError, ValueError):
+    mean = float(np.mean(valid))
+    if mean <= 0:
         return np.nan
-
-
-def cagr_from_periods(frame, values, minimum_initial):
-    if len(values) < 2 or pd.isna(values[0]) or float(values[0]) <= 0:
-        return np.nan
-    for earlier_column in range(min(3, len(values)) - 1, 0, -1):
-        initial = values[earlier_column]
-        if pd.isna(initial) or float(initial) < minimum_initial:
-            continue
-        return cagr(
-            values[0],
-            initial,
-            period_years(frame, earlier_column),
-            minimum_initial=minimum_initial,
-        )
-    return np.nan
+    deviation = float(np.std(valid, ddof=0))
+    return mean / (mean + deviation)
 
 
 def positive(value):
@@ -129,6 +119,25 @@ def calculate(ticker, record, universe_row=None):
     cost_revenue = get_value(income, ["Cost Of Revenue", "Cost of Revenue"])
     if pd.isna(gross_profit) and not pd.isna(revenue) and not pd.isna(cost_revenue):
         gross_profit = revenue - cost_revenue
+    gross_margin_observations = []
+    for column in range(min(3, income.shape[1])):
+        annual_revenue = get_value(income, ["Total Revenue", "Operating Revenue"], column)
+        annual_gross_profit = get_value(income, ["Gross Profit"], column)
+        annual_cost_revenue = get_value(
+            income, ["Cost Of Revenue", "Cost of Revenue"], column
+        )
+        if (
+            pd.isna(annual_gross_profit)
+            and not pd.isna(annual_revenue)
+            and not pd.isna(annual_cost_revenue)
+        ):
+            annual_gross_profit = annual_revenue - annual_cost_revenue
+        gross_margin_observations.append(
+            safe_div(annual_gross_profit, positive(annual_revenue)) * 100
+        )
+    gross_margin_stability_score = gross_margin_stability(
+        gross_margin_observations
+    )
 
     operating_income = get_value(income, ["Operating Income", "Operating Income Loss"])
     depreciation_amortization = get_value(
@@ -173,7 +182,7 @@ def calculate(ticker, record, universe_row=None):
         )
         for column in range(min(3, income.shape[1]))
     ]
-    eps_cagr = cagr_from_periods(income, eps_observations, minimum_initial=0.10)
+    eps_trend_consistency = trend_consistency(eps_observations)
 
     total_assets = get_value(balance, ["Total Assets"])
     prior_assets = get_value(balance, ["Total Assets"], 1)
@@ -181,6 +190,18 @@ def calculate(ticker, record, universe_row=None):
                                  "Common Stock Equity"])
     prior_equity = get_value(balance, ["Stockholders Equity", "Total Equity Gross Minority Interest",
                                        "Common Stock Equity"], 1)
+    shares_outstanding = get_value(balance, SHARE_COUNT_ALIASES)
+    prior_shares_outstanding = get_value(balance, SHARE_COUNT_ALIASES, 1)
+    net_share_issuance = (
+        safe_div(
+            shares_outstanding - prior_shares_outstanding,
+            positive(prior_shares_outstanding),
+        )
+        * 100
+        if not pd.isna(shares_outstanding)
+        and not pd.isna(prior_shares_outstanding)
+        else np.nan
+    )
 
     total_debt = get_value(balance, ["Total Debt"])
     if pd.isna(total_debt):
@@ -222,9 +243,7 @@ def calculate(ticker, record, universe_row=None):
             if not pd.isna(cfo_value) and not pd.isna(capex_value)
             else np.nan
         )
-    fcf_cagr = cagr_from_periods(
-        cashflow, fcf_observations, minimum_initial=1_000_000
-    )
+    fcf_trend_consistency = trend_consistency(fcf_observations)
 
     repurchases = get_value(cashflow, ["Repurchase Of Capital Stock", "Repurchase Of Stock"])
     issuance = get_value(cashflow, ["Common Stock Issuance", "Issuance Of Capital Stock",
@@ -251,6 +270,15 @@ def calculate(ticker, record, universe_row=None):
         )
     enterprise_value = positive(enterprise_value)
     ebit_tev = safe_div(operating_income, enterprise_value) * 100
+    one_year_price_change = pd.to_numeric(
+        info.get("52WeekChange"), errors="coerce"
+    )
+    one_year_price_return = (
+        float(one_year_price_change) * 100
+        if not pd.isna(one_year_price_change)
+        and np.isfinite(float(one_year_price_change))
+        else np.nan
+    )
     invested_capital = (
         total_debt + equity - cash
         if not any(pd.isna(value) for value in [total_debt, equity, cash])
@@ -303,6 +331,7 @@ def calculate(ticker, record, universe_row=None):
         "Sector": sector,
         "Reporting Currency": info.get("currency") or info.get("financialCurrency") or np.nan,
         "Gross Profitability": safe_div(gross_profit, positive(total_assets)),
+        "Gross Margin Stability (0-1)": gross_margin_stability_score,
         "Gross Margin (%)": safe_div(gross_profit, positive(revenue)) * 100,
         "Operating Margin (%)": safe_div(operating_income, positive(revenue)) * 100,
         "EBITDA Margin (%)": safe_div(ebitda, positive(revenue)) * 100,
@@ -320,13 +349,15 @@ def calculate(ticker, record, universe_row=None):
             if not pd.isna(net_repurchase) and not pd.isna(positive(market_cap))
             else np.nan
         ),
+        "Net Share Issuance (NEQISS, %)": net_share_issuance,
         "P/E Ratio": pe,
         "Debt/Equity": debt_to_equity,
         "Current Ratio": current_ratio,
         "EPS Growth (%)": growth(eps, eps_prior, minimum_prior=0.10),
         "FCF Growth (%)": growth(fcf, fcf_prior, minimum_prior=1_000_000),
-        "EPS CAGR (%)": eps_cagr,
-        "FCF CAGR (%)": fcf_cagr,
+        "EPS Trend Consistency (0-1)": eps_trend_consistency,
+        "FCF Trend Consistency (0-1)": fcf_trend_consistency,
+        "Trailing 1-Year Price Return (%)": one_year_price_return,
         "STA (%)": sta,
         "SNOA (%)": snoa,
     }
@@ -455,6 +486,22 @@ def main():
                                          "Common Stock Equity"], column)
             prior_equity = get_value(balance, ["Stockholders Equity", "Total Equity Gross Minority Interest",
                                                "Common Stock Equity"], column + 1)
+            shares_outstanding = get_value(
+                balance, SHARE_COUNT_ALIASES, column
+            )
+            prior_shares_outstanding = get_value(
+                balance, SHARE_COUNT_ALIASES, column + 1
+            )
+            net_share_issuance = (
+                safe_div(
+                    shares_outstanding - prior_shares_outstanding,
+                    positive(prior_shares_outstanding),
+                )
+                * 100
+                if not pd.isna(shares_outstanding)
+                and not pd.isna(prior_shares_outstanding)
+                else np.nan
+            )
             debt = get_value(balance, ["Total Debt"], column)
             cash = get_value(balance, ["Cash Cash Equivalents And Short Term Investments",
                                        "Cash And Cash Equivalents", "Cash And Short Term Investments"], column)
@@ -495,6 +542,7 @@ def main():
                 "Revenue": revenue,
                 "Net Income": net_income,
                 "EPS (Basic)": eps,
+                "Shares Outstanding": shares_outstanding,
                 "Free Cash Flow": fcf,
                 "Gross Profitability": safe_div(gross_profit, positive(assets)),
                 "Gross Margin (%)": safe_div(gross_profit, positive(revenue)) * 100,
@@ -508,6 +556,7 @@ def main():
                 "Current Ratio": current_ratio,
                 "EPS Growth (%)": growth(eps, eps_prior, minimum_prior=0.10),
                 "FCF Growth (%)": growth(fcf, fcf_prior, minimum_prior=1_000_000),
+                "Net Share Issuance (NEQISS, %)": net_share_issuance,
                 "STA (%)": sta,
                 "SNOA (%)": snoa,
                 "Operating Cash Flow / Assets (%)": safe_div(cfo, positive(assets)) * 100,
