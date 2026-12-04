@@ -84,7 +84,7 @@ st.set_page_config(page_title="S&P 500 Stock Screener", page_icon="📊", layout
 
 
 @st.cache_data
-def load_metrics(data_version: str) -> pd.DataFrame:
+def load_metrics(_data_version: str) -> pd.DataFrame:
     if not DATA_FILE.is_file():
         raise FileNotFoundError(f"Dataset not found: {DATA_FILE.name}")
 
@@ -104,7 +104,7 @@ def load_metrics(data_version: str) -> pd.DataFrame:
 
 
 @st.cache_data
-def load_history(data_version: str) -> pd.DataFrame:
+def load_history(_data_version: str) -> pd.DataFrame:
     if not HISTORY_FILE.is_file():
         raise FileNotFoundError(f"Historical dataset not found: {HISTORY_FILE.name}")
 
