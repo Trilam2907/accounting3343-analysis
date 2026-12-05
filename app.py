@@ -539,32 +539,44 @@ visible_ranking_columns = [
 ]
 screen = metrics[successful].copy()
 if section == "Overview":
-    st.sidebar.header("Overview filters")
-    st.sidebar.caption("These filters apply only to the Overview section.")
-    include_download_issues = st.sidebar.checkbox(
-        "Include incomplete download rows", value=False
-    )
-    selected_sectors = st.sidebar.multiselect("Sectors", sectors, default=sectors)
-    if include_download_issues:
-        screen = metrics.copy()
-    if selected_sectors:
-        screen = screen[screen["Sector"].isin(selected_sectors)]
-    else:
-        screen = screen.iloc[0:0]
-    if len(selected_sectors) == 1:
-        visible_ranking_columns.append("Sector Rank")
-
-    with st.sidebar.expander("Metric filters", expanded=False):
-        for group_name, group_metrics in FILTER_GROUPS.items():
-            with st.expander(group_name, expanded=False):
-                group_selection = st.multiselect(
-                    "Metrics",
+    with st.container(border=True):
+        st.subheader("Filter companies")
+        st.caption(
+            "Choose sectors and metric ranges. Companies must meet every selected "
+            "range; leave a category unchanged to ignore it."
+        )
+        sector_column, status_column = st.columns([3, 2])
+        selected_sectors = sector_column.multiselect(
+            "Sectors",
+            sectors,
+            default=[],
+            placeholder="All sectors",
+            help="Leave empty to include all sectors, or choose specific sectors.",
+        )
+        include_download_issues = status_column.checkbox(
+            "Include incomplete downloads",
+            value=False,
+            help="Include companies with incomplete financial data.",
+        )
+        if include_download_issues:
+            screen = metrics.copy()
+        filter_tabs = st.tabs(
+            ["Accruals", "Distress", "Valuation", "Strength", "Improvements"]
+        )
+        active_metric_filters = []
+        for tab, (group_name, group_metrics) in zip(filter_tabs, FILTER_GROUPS.items()):
+            with tab:
+                st.caption(group_name)
+                chosen_metrics = st.multiselect(
+                    "Choose metrics to filter",
                     group_metrics,
                     key=f"filter_select_{group_name}",
                     label_visibility="collapsed",
+                    placeholder="Select one or more metrics",
                 )
-                for metric in group_selection:
-                    values = metrics[metric].dropna()
+                active_metric_filters.extend(chosen_metrics)
+                for metric in chosen_metrics:
+                    values = pd.to_numeric(metrics[metric], errors="coerce").dropna()
                     if values.empty:
                         st.caption(f"{metric}: no reported values")
                         screen = screen.iloc[0:0]
@@ -577,17 +589,31 @@ if section == "Overview":
                         continue
 
                     selected_range = st.slider(
-                        metric,
+                        f"{metric} range",
                         min_value=low,
                         max_value=high,
                         value=(low, high),
                         key=f"range_{group_name}_{metric}",
-                        help="Range is based on all available records, before other filters.",
+                        help=(
+                            "Range uses all available company records before other "
+                            "filters. Only companies with a reported value are included."
+                        ),
+                        format="%.2f",
                     )
                     screen = screen[
                         screen[metric].notna()
                         & screen[metric].between(selected_range[0], selected_range[1])
                     ]
+        st.caption(
+            f"{len(selected_sectors) or 'All'} sector(s) · "
+            f"{len(active_metric_filters)} metric range(s) active. "
+            "Selected ranges are combined; companies must satisfy all of them."
+        )
+
+    if selected_sectors:
+        screen = screen[screen["Sector"].isin(selected_sectors)]
+    if len(selected_sectors) == 1:
+        visible_ranking_columns.append("Sector Rank")
 
 if section == "Overview":
     st.header("Overview")
