@@ -18,14 +18,13 @@ version, and a missing restatement flag because the data provider does not expos
 reliable one. The historical dataset contains up to three fiscal-year observations for
 each company with available statement data, including total assets and the scaled-change
 factors used in the ranking.
-The ranking groups are Accruals and Manipulation, Financial Distress, Value and
-Franchise, Financial Strength, and Recent Operational Improvements; each group is
-weighted equally at 20%. Recent Operational Improvements now ranks Change in ROA,
-FCF Change/Assets, EPS trend consistency, and FCF trend consistency instead of raw
-EPS/FCF percentage growth. Within that group, the two trend-consistency factors receive
-30% each and the scaled changes receive 20% each. Financial Strength weights Gross
-Profitability at 30%, Gross Margin Stability and ROA at 20% each, and Current Ratio,
-ROE, and NEQISS at 10% each.
+The ranking uses five value-first groups: Value & Franchise 35%, Quality & Moat 25%,
+Financial Strength 20%, Earnings Quality 10%, and Growth & Smart Money 10%.
+Value & Franchise weights EBIT/TEV at 60%, P/E at 20%, and Operating Cash Flow/Assets
+at 20%. Quality & Moat weights Gross Profitability 40%, ROC 30%, and Gross Margin
+Stability 30%. Financial Strength weights ROA 35%, Current Ratio 35%, and Debt/Equity
+30%. Earnings Quality weights STA and Change in SNOA at 50% each. Growth & Smart Money
+weights EPS consistency and FCF consistency at 35% each and NEQISS at 30%.
 NEQISS is calculated from changes in annual shares outstanding; positive values indicate
 dilution and negative values indicate a reduction in shares. The app also retains the
 cash-flow-based Net Equity Issuance measure as a separate metric.
@@ -61,10 +60,13 @@ backtesting, and methodology with formulas and data-quality coverage. The suppli
 metric list included only a subset of the referenced 97 definitions; unprovided
 definitions are not inferred or presented as implemented.
 
-Company rankings use sector-relative percentile scores averaged into five equally
-weighted groups. Weights for missing metrics and groups are renormalized over the
-available data; a company needs at least three available group scores. Missing metrics
-are not imputed. Current Ratio is scored by closeness to its sector median.
+Company rankings use global 2nd–98th percentile winsorization followed by sector-relative
+percentile scores. Stocks in the worst 5% of winsorized STA, SNOA, or Debt/Equity within
+their GICS sector fail the safety gate and are not ranked. Negative-equity ROE and
+Debt/Equity values are N/A. Financials, Utilities, and Real Estate are excluded from
+STA and EBIT/TEV factor distributions. Weights for missing metrics and groups are
+renormalized over available data; a company needs at least three available group scores.
+Missing metrics are not imputed. Current Ratio is scored by closeness to its sector median.
 
 ## Backtesting
 

@@ -42,67 +42,55 @@ METRIC_COLUMNS = [
     "SNOA (%)",
 ]
 FILTER_GROUPS = {
-    "Accruals and Manipulation": ["STA (%)", "Change in SNOA (pp)"],
-    "Financial Distress": [
-        "Debt/Equity",
-        "Debt / Total Assets (%)",
-        "Operating Cash Flow / Assets (%)",
-        "Trailing 1-Year Price Return (%)",
-    ],
-    "Value and Franchise": [
-        "Earnings Yield (%)",
+    "Value & Franchise": [
         "EBIT/TEV (%)",
+        "P/E Ratio",
+        "Operating Cash Flow / Assets (%)",
+    ],
+    "Quality & Moat": [
+        "Gross Profitability",
         "ROC (%)",
-        "Asset Turnover",
-        "Gross Margin (%)",
-        "Operating Margin (%)",
-        "EBITDA Margin (%)",
-        "Net Profit Margin (%)",
+        "Gross Margin Stability (0-1)",
     ],
     "Financial Strength": [
         "Return on Assets (%)",
-        "Gross Profitability",
-        "Gross Margin Stability (0-1)",
         "Current Ratio",
-        "Return on Equity (%)",
-        "Net Share Issuance (NEQISS, %)",
+        "Debt/Equity",
     ],
-    "Recent Operational Improvements": [
-        "Change in ROA (pp)",
-        "FCF Change / Assets (%)",
+    "Earnings Quality": [
+        "STA (%)",
+        "Change in SNOA (pp)",
+    ],
+    "Growth & Smart Money": [
         "EPS Trend Consistency (0-1)",
         "FCF Trend Consistency (0-1)",
+        "Net Share Issuance (NEQISS, %)",
     ],
 }
 RANKING_GROUPS = {
-    "Accruals and Manipulation": [
-        ("STA (%)", False),
-        ("Change in SNOA (pp)", False),
-    ],
-    "Financial Distress": [
-        ("Debt/Equity", False),
-        ("Debt / Total Assets (%)", False),
+    "Value & Franchise": [
+        ("EBIT/TEV (%)", True),
+        ("P/E Ratio", False),
         ("Operating Cash Flow / Assets (%)", True),
     ],
-    "Value and Franchise": [
-        ("Earnings Yield (%)", True),
-        ("EBIT/TEV (%)", True),
+    "Quality & Moat": [
+        ("Gross Profitability", True),
         ("ROC (%)", True),
-        ("Asset Turnover", True),
+        ("Gross Margin Stability (0-1)", True),
     ],
     "Financial Strength": [
         ("Return on Assets (%)", True),
-        ("Gross Profitability", True),
-        ("Gross Margin Stability (0-1)", True),
         ("Current Ratio", "sector_median"),
-        ("Return on Equity (%)", True),
-        ("Net Share Issuance (NEQISS, %)", False),
+        ("Debt/Equity", False),
     ],
-    "Recent Operational Improvements": [
-        ("Change in ROA (pp)", True),
-        ("FCF Change / Assets (%)", True),
+    "Earnings Quality": [
+        ("STA (%)", False),
+        ("Change in SNOA (pp)", False),
+    ],
+    "Growth & Smart Money": [
         ("EPS Trend Consistency (0-1)", True),
         ("FCF Trend Consistency (0-1)", True),
+        ("Net Share Issuance (NEQISS, %)", False),
     ],
 }
 DISCRETE_RANKING_METRICS = {
@@ -118,42 +106,55 @@ CONTINUOUS_RANKING_METRICS = {
 SECTOR_EXCLUSIONS_BY_FACTOR = {
     "STA (%)": {"Financials", "Utilities", "Real Estate"},
     "EBIT/TEV (%)": {"Financials", "Utilities", "Real Estate"},
+    "Debt/Equity": {"Financials", "Utilities", "Real Estate"},
 }
 RANKING_WEIGHTS = {
-    "Accruals and Manipulation": 0.20,
-    "Financial Distress": 0.20,
-    "Value and Franchise": 0.20,
+    "Value & Franchise": 0.35,
+    "Quality & Moat": 0.25,
     "Financial Strength": 0.20,
-    "Recent Operational Improvements": 0.20,
+    "Earnings Quality": 0.10,
+    "Growth & Smart Money": 0.10,
 }
 RANKING_FACTOR_WEIGHTS = {
-    "Recent Operational Improvements": {
-        "Change in ROA (pp)": 0.20,
-        "FCF Change / Assets (%)": 0.20,
-        "EPS Trend Consistency (0-1)": 0.30,
-        "FCF Trend Consistency (0-1)": 0.30,
+    "Value & Franchise": {
+        "EBIT/TEV (%)": 0.60,
+        "P/E Ratio": 0.20,
+        "Operating Cash Flow / Assets (%)": 0.20,
+    },
+    "Quality & Moat": {
+        "Gross Profitability": 0.40,
+        "ROC (%)": 0.30,
+        "Gross Margin Stability (0-1)": 0.30,
     },
     "Financial Strength": {
-        "Gross Profitability": 0.30,
-        "Gross Margin Stability (0-1)": 0.20,
-        "Return on Assets (%)": 0.20,
-        "Current Ratio": 0.10,
-        "Return on Equity (%)": 0.10,
-        "Net Share Issuance (NEQISS, %)": 0.10,
+        "Return on Assets (%)": 0.35,
+        "Current Ratio": 0.35,
+        "Debt/Equity": 0.30,
+    },
+    "Earnings Quality": {
+        "STA (%)": 0.50,
+        "Change in SNOA (pp)": 0.50,
+    },
+    "Growth & Smart Money": {
+        "EPS Trend Consistency (0-1)": 0.35,
+        "FCF Trend Consistency (0-1)": 0.35,
+        "Net Share Issuance (NEQISS, %)": 0.30,
     }
 }
 SCORE_EXPLANATIONS = {
-    "Composite Score": "Average of the available screening group scores; each group has an equal 20% weight.",
-    "Accruals and Manipulation Score": "Average of sector percentiles for STA and change in SNOA after global 2nd–98th percentile winsorization. STA ranking omits Financials, Utilities, and Real Estate.",
-    "Financial Distress Score": "Average of lower-is-better Debt/Equity and Debt/Assets, plus higher Operating Cash Flow/Assets.",
-    "Value and Franchise Score": "Average of higher Earnings Yield, EBIT/TEV, ROC, and Asset Turnover. EBIT/TEV ranking omits Financials, Utilities, and Real Estate.",
-    "Financial Strength Score": "Gross Profitability receives 30%; Gross Margin Stability and ROA receive 20% each; Current Ratio, ROE, and lower Net Share Issuance receive 10% each.",
-    "Recent Operational Improvements Score": "EPS and FCF trend consistency receive 30% each; Change in ROA and FCF Change/Assets receive 20% each.",
+    "Composite Score": "Weighted average of available group scores: Value 35%, Quality 25%, Financial Strength 20%, Earnings Quality 10%, and Growth & Smart Money 10%.",
+    "Value & Franchise Score": "EBIT/TEV receives 60%, P/E receives 20%, and Operating Cash Flow/Assets receives 20%. EBIT/TEV and P/E rank lower-is-better appropriately.",
+    "Quality & Moat Score": "Gross Profitability receives 40%, ROC 30%, and Gross Margin Stability 30%.",
+    "Financial Strength Score": "ROA receives 35%, Current Ratio 35%, and inverted Debt/Equity 30%.",
+    "Earnings Quality Score": "STA and Change in SNOA each receive 50%; lower values score better.",
+    "Growth & Smart Money Score": "EPS consistency and FCF consistency receive 35% each; lower NEQISS receives 30%.",
 }
 RANKING_COLUMNS = [
     "Overall Rank",
     "Sector Rank",
     "Composite Score",
+    "Safety Gate",
+    "Safety Gate Reason",
     "Price Drawdown Review",
     *[f"{group} Score" for group in RANKING_GROUPS],
 ]
@@ -163,9 +164,9 @@ METADATA_COLUMNS = [
     "Restatement Flag",
 ]
 MONETARY_COLUMNS = {"Revenue", "Net Income", "Free Cash Flow"}
-FORMULA_VERSION = "1.9.0"
+FORMULA_VERSION = "1.10.0"
 SNAPSHOT_LABEL = "November 21, 2026"
-DATA_VERSION = "scaled-change-ranking-v1-9-2026-12-06"
+DATA_VERSION = "value-first-safety-v1-10-2026-12-06"
 BACKTEST_VERSION = "public-backtests-v1-2026-12-04"
 BACKTEST_SUMMARY_FILE = Path(__file__).parent / "sp500_backtest_summary.csv"
 BACKTEST_NAV_FILE = Path(__file__).parent / "sp500_backtest_nav.csv"
@@ -236,6 +237,39 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
     ranked = data.copy()
     usable = ranked[STATUS_COLUMN].eq("OK")
     group_scores = pd.DataFrame(index=ranked.index)
+
+    safety_values = {}
+    for metric in ["STA (%)", "SNOA (%)", "Debt/Equity"]:
+        values = pd.to_numeric(ranked[metric], errors="coerce").where(usable)
+        if metric == "Debt/Equity":
+            values = values.where(
+                values > 0
+            ).mask(ranked["Sector"].isin(
+                SECTOR_EXCLUSIONS_BY_FACTOR["Debt/Equity"]
+            ))
+        if metric in {"STA (%)", "SNOA (%)", "Debt/Equity"}:
+            values = winsorize(values)
+        safety_values[metric] = values
+
+    worst_in_sector = pd.DataFrame(index=ranked.index)
+    for metric, values in safety_values.items():
+        worst_in_sector[metric] = (
+            values.groupby(ranked["Sector"], dropna=False).rank(
+                method="average", ascending=True, pct=True
+            ).where(values.notna())
+        )
+    worst_flags = worst_in_sector.notna() & worst_in_sector.ge(0.95)
+    ranked["Safety Gate"] = usable & ~worst_flags.any(axis=1)
+    reasons = []
+    for index in ranked.index:
+        failed = worst_flags.loc[index]
+        reasons.append(
+            ", ".join(metric for metric, failed_metric in failed.items() if failed_metric)
+            if bool(failed.any())
+            else ("Passed" if usable.loc[index] else "Incomplete download")
+        )
+    ranked["Safety Gate Reason"] = reasons
+
     price_returns = pd.to_numeric(
         ranked["Trailing 1-Year Price Return (%)"], errors="coerce"
     )
@@ -265,11 +299,11 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
                 values = values.where(values.abs() <= 500)
             if metric == "EBIT/TEV (%)":
                 values = values.where(values.abs() <= 500)
+            if metric in CONTINUOUS_RANKING_METRICS:
+                values = winsorize(values)
             excluded_sectors = SECTOR_EXCLUSIONS_BY_FACTOR.get(metric)
             if excluded_sectors:
                 values = values.mask(ranked["Sector"].isin(excluded_sectors))
-            if metric in CONTINUOUS_RANKING_METRICS:
-                values = winsorize(values)
 
             if direction == "sector_median":
                 sector_medians = values.groupby(
@@ -312,6 +346,7 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
     ).where(group_scores.notna().any(axis=1))
     eligible = (
         usable
+        & ranked["Safety Gate"]
         & group_scores.notna().sum(axis=1).ge(3)
     )
     ranked["Overall Rank"] = np.nan
@@ -614,7 +649,7 @@ if section == "Overview":
         if include_download_issues:
             screen = metrics.copy()
         filter_tabs = st.tabs(
-            ["Accruals", "Distress", "Valuation", "Strength", "Improvements"]
+            ["Value", "Quality", "Strength", "Earnings", "Growth"]
         )
         active_metric_filters = []
         for tab, (group_name, group_metrics) in zip(filter_tabs, FILTER_GROUPS.items()):
@@ -686,10 +721,10 @@ if section == "Overview":
     metric_columns[3].metric("Incomplete downloads", f"{int((~successful).sum()):,}")
 
     st.caption(
-        "Five screening areas are equally weighted: accrual/manipulation risk, "
-        "financial distress, value/franchise, financial strength, and recent "
-        "operational improvements. "
-        "Missing values are excluded and missing weights are renormalized."
+        "Five value-first groups are weighted 35% Value & Franchise, 25% Quality & "
+        "Moat, 20% Financial Strength, 10% Earnings Quality, and 10% Growth & "
+        "Smart Money. Missing weights are renormalized and companies that fail the "
+        "STA/SNOA/Debt/Equity safety gate are not ranked."
     )
     with st.expander("How the scores work", expanded=False):
         for score_name, explanation in SCORE_EXPLANATIONS.items():
@@ -723,11 +758,11 @@ if section == "Overview":
             else []
         ),
         "Composite Score",
-        "Accruals and Manipulation Score",
-        "Financial Distress Score",
-        "Value and Franchise Score",
+        "Value & Franchise Score",
+        "Quality & Moat Score",
         "Financial Strength Score",
-        "Recent Operational Improvements Score",
+        "Earnings Quality Score",
+        "Growth & Smart Money Score",
     ]
     show_table(
         screen[overview_columns].sort_values("Overall Rank", na_position="last")
@@ -854,24 +889,23 @@ else:
     st.markdown(
         "Each metric is converted to a sector-relative percentile using "
         "(rank − 1) ÷ (N − 1) × 100; a single eligible observation receives 50. "
-        "The five groups—**Accruals and Manipulation**, **Financial Distress**, "
-        "**Value and Franchise**, **Financial Strength**, and "
-        "**Recent Operational Improvements**—each receive 20% of the composite. "
+        "Companies failing the worst-5% safety gate for STA, SNOA, or Debt/Equity "
+        "within their GICS sector are removed before composite ranking. The "
+        "five groups receive **35% Value & Franchise, 25% Quality & Moat, "
+        "20% Financial Strength, 10% Earnings Quality, and 10% Growth & Smart Money**. "
         "Every continuous factor is winsorized at the 2nd and 98th percentiles "
         "across the eligible universe; the discrete EPS/FCF trend scores are not. "
         "Winsorized values are then converted to sector-relative percentiles. STA "
         "and EBIT/TEV are not ranked for Financials, Utilities, or Real Estate, "
         "although those companies remain eligible for their other factors. Lower "
-        "STA, Change in SNOA, "
-        "Debt/Equity, Debt/Assets, and NEQISS score better; higher earnings yield, "
+        "STA, Change in SNOA, Debt/Equity, P/E, and NEQISS score better; higher "
         "EBIT/TEV, profitability, cash flow, and consistency score better. "
-        "Within Financial Strength, Gross Profitability receives 30%; Gross Margin "
-        "Stability and ROA receive 20% each; Current Ratio, ROE, and NEQISS receive "
-        "10% each. In Recent Operational Improvements, EPS and FCF consistency "
-        "receive 30% each, while Change in ROA and FCF Change/Assets receive 20% "
-        "each. Missing factor weights are renormalized within a group, and missing "
-        "group weights are renormalized in the composite. A successful company needs "
-        "at least three of five group scores to receive an overall rank."
+        "Within Value & Franchise, EBIT/TEV receives 60%, P/E 20%, and CFO/Assets "
+        "20%. Quality uses Gross Profitability 40%, ROC 30%, and Gross Margin "
+        "Stability 30%. Financial Strength uses ROA 35%, Current Ratio 35%, and "
+        "Debt/Equity 30%. Missing factor weights are renormalized within a group, "
+        "and missing group weights are renormalized in the composite. A successful "
+        "company needs at least three of five group scores to receive an overall rank."
     )
     with st.expander("Score explanations", expanded=False):
         for score_name, explanation in SCORE_EXPLANATIONS.items():
@@ -885,6 +919,7 @@ else:
 - **Range handling:** Negative gross, operating, EBITDA, and net margins are floored at -30%. Earnings Yield is capped at 0–25%. Every continuous ranking factor is winsorized at the 2nd and 98th percentiles across the eligible universe before sector-relative ranking; discrete trend consistency scores are not clipped.
 - **Invalid growth:** EPS and FCF percentage growth are missing when prior-year EPS or FCF is zero or negative.
 - **Sector exclusions:** Financials, Utilities, and Real Estate are excluded from the STA and EBIT/TEV factor ranking distributions. They remain eligible for the rest of the composite.
+- **Safety gate:** Within each GICS sector, companies at or above the 95th percentile for winsorized STA, SNOA, or Debt/Equity are excluded from ranking. Debt/Equity is not used in excluded non-standard sectors. Companies in the 95th percentile tie are excluded consistently; missing safety values do not trigger a binary exclusion.
 - **New screening metrics:** EBIT/TEV uses operating income divided by enterprise value, using reported enterprise value or market capitalization plus debt minus cash as a fallback. ROC uses operating income divided by debt plus equity minus cash.
 - **Trend consistency:** EPS and FCF use the latest three annual observations. Score 1 requires two consecutive increases; 0.5 means positive net growth over two years despite a dip; 0 means no positive two-year growth. Fewer than three valid observations are unscored.
 - **Scaled changes:** Change in ROA and Change in SNOA are current-year minus prior-year percentage values, expressed in percentage points. FCF Change/Assets is the change in annual FCF divided by current-year total assets. These require consecutive fiscal years; raw EPS and FCF growth remain visible but are not ranking inputs.

@@ -18,7 +18,7 @@ UNIVERSE_FILE = Path(
 )
 OUTPUT_SNAPSHOT = ROOT / "sp500_all_company_metrics.csv"
 OUTPUT_HISTORY = ROOT / "sp500_three_year_historical_metrics.csv"
-FORMULA_VERSION = "1.9.0"
+FORMULA_VERSION = "1.10.0"
 SHARE_COUNT_ALIASES = [
     "Ordinary Shares Number",
     "Common Stock Shares Outstanding",
