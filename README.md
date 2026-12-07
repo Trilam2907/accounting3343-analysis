@@ -16,14 +16,16 @@ it is not refreshed automatically.
 Each company record carries its reporting currency, calculation timestamp, formula
 version, and a missing restatement flag because the data provider does not expose a
 reliable one. The historical dataset contains up to three fiscal-year observations for
-each company with available statement data.
-The screening framework includes Accruals and Manipulation (STA/SNOA), Financial
-Distress (Debt/Equity, operating cash flow/assets), Value and Franchise
-(P/E, EBIT/TEV, ROC, asset turnover), Financial Strength (ROA, gross profitability,
-Gross Margin Stability, Current Ratio, ROE, and share-count-based NEQISS), and Recent
-Operational Improvements (EPS/FCF growth and three-year trend consistency). Financial
-Strength gives Gross Profitability and Gross Margin Stability 30% weight each; its
-remaining inputs receive 10% each. The five screening groups remain equally weighted.
+each company with available statement data, including total assets and the scaled-change
+factors used in the ranking.
+The ranking groups are Accruals and Manipulation, Financial Distress, Value and
+Franchise, Financial Strength, and Recent Operational Improvements; each group is
+weighted equally at 20%. Recent Operational Improvements now ranks Change in ROA,
+FCF Change/Assets, EPS trend consistency, and FCF trend consistency instead of raw
+EPS/FCF percentage growth. Within that group, the two trend-consistency factors receive
+30% each and the scaled changes receive 20% each. Financial Strength weights Gross
+Profitability at 30%, Gross Margin Stability and ROA at 20% each, and Current Ratio,
+ROE, and NEQISS at 10% each.
 NEQISS is calculated from changes in annual shares outstanding; positive values indicate
 dilution and negative values indicate a reduction in shares. The app also retains the
 cash-flow-based Net Equity Issuance measure as a separate metric.
@@ -33,6 +35,19 @@ is mean gross margin divided by mean plus population standard deviation over thr
 A provider-reported 52-week price return below -50% triggers a review flag, not automatic
 exclusion. EBIT/TEV uses operating income divided by enterprise value; ROC uses operating
 income divided by debt plus equity minus cash.
+Earnings Yield is positive trailing EPS divided by share price, capped at 0–25%.
+Debt/Equity and ROE are missing when total equity is non-positive; Debt/Assets remains
+available as an equity-independent leverage measure. Change in ROA and Change in SNOA
+are consecutive-year differences in percentage points; FCF Change/Assets divides the
+annual FCF change by current total assets. Negative gross, operating, EBITDA, and net margins
+are floored at -30%. Every continuous ranking factor is winsorized at the 2nd and 98th
+percentiles across the eligible universe before percentile ranking; discrete trend
+scores are not clipped. Percentile scores are then calculated within each GICS sector,
+with lower-is-better metrics inverted. Financials, Utilities, and Real Estate are
+excluded only from STA and EBIT/TEV factor-ranking distributions; companies in those
+sectors remain eligible for all other factors. Raw values remain available in the
+company data table. Companies need at least three of the five group scores to receive
+an overall rank.
 The bundled metrics can be rebuilt with `python scripts/rebuild_metrics.py`. The rebuild
 requires the cached Yahoo statement and quote records in the session cache. It excludes
 P/E values above 1000, EPS or FCF growth outside -1000% to 1000%, ROE/ROC outside
@@ -46,10 +61,10 @@ backtesting, and methodology with formulas and data-quality coverage. The suppli
 metric list included only a subset of the referenced 97 definitions; unprovided
 definitions are not inferred or presented as implemented.
 
-Company rankings use sector-relative metric percentiles averaged into five equally
-weighted groups. Weights for missing groups are renormalized across available groups; a
-company needs at least three available group scores. Missing metrics are not imputed.
-Current Ratio is scored by closeness to its sector median.
+Company rankings use sector-relative percentile scores averaged into five equally
+weighted groups. Weights for missing metrics and groups are renormalized over the
+available data; a company needs at least three available group scores. Missing metrics
+are not imputed. Current Ratio is scored by closeness to its sector median.
 
 ## Backtesting
 

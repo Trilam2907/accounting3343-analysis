@@ -16,7 +16,9 @@ METRIC_COLUMNS = [
     "EBITDA Margin (%)",
     "Net Profit Margin (%)",
     "Return on Assets (%)",
+    "Change in ROA (pp)",
     "Return on Equity (%)",
+    "Debt / Total Assets (%)",
     "Asset Turnover",
     "Operating Cash Flow / Assets (%)",
     "EBIT/TEV (%)",
@@ -26,10 +28,13 @@ METRIC_COLUMNS = [
     "Net Equity Issuance (%)",
     "Net Share Issuance (NEQISS, %)",
     "P/E Ratio",
+    "Earnings Yield (%)",
     "Debt/Equity",
     "Current Ratio",
     "EPS Growth (%)",
     "FCF Growth (%)",
+    "FCF Change / Assets (%)",
+    "Change in SNOA (pp)",
     "EPS Trend Consistency (0-1)",
     "FCF Trend Consistency (0-1)",
     "Trailing 1-Year Price Return (%)",
@@ -37,14 +42,15 @@ METRIC_COLUMNS = [
     "SNOA (%)",
 ]
 FILTER_GROUPS = {
-    "Accruals and Manipulation": ["STA (%)", "SNOA (%)"],
+    "Accruals and Manipulation": ["STA (%)", "Change in SNOA (pp)"],
     "Financial Distress": [
         "Debt/Equity",
+        "Debt / Total Assets (%)",
         "Operating Cash Flow / Assets (%)",
         "Trailing 1-Year Price Return (%)",
     ],
     "Value and Franchise": [
-        "P/E Ratio",
+        "Earnings Yield (%)",
         "EBIT/TEV (%)",
         "ROC (%)",
         "Asset Turnover",
@@ -62,8 +68,8 @@ FILTER_GROUPS = {
         "Net Share Issuance (NEQISS, %)",
     ],
     "Recent Operational Improvements": [
-        "EPS Growth (%)",
-        "FCF Growth (%)",
+        "Change in ROA (pp)",
+        "FCF Change / Assets (%)",
         "EPS Trend Consistency (0-1)",
         "FCF Trend Consistency (0-1)",
     ],
@@ -71,14 +77,15 @@ FILTER_GROUPS = {
 RANKING_GROUPS = {
     "Accruals and Manipulation": [
         ("STA (%)", False),
-        ("SNOA (%)", False),
+        ("Change in SNOA (pp)", False),
     ],
     "Financial Distress": [
         ("Debt/Equity", False),
+        ("Debt / Total Assets (%)", False),
         ("Operating Cash Flow / Assets (%)", True),
     ],
     "Value and Franchise": [
-        ("P/E Ratio", False),
+        ("Earnings Yield (%)", True),
         ("EBIT/TEV (%)", True),
         ("ROC (%)", True),
         ("Asset Turnover", True),
@@ -92,11 +99,25 @@ RANKING_GROUPS = {
         ("Net Share Issuance (NEQISS, %)", False),
     ],
     "Recent Operational Improvements": [
-        ("EPS Growth (%)", True),
-        ("FCF Growth (%)", True),
+        ("Change in ROA (pp)", True),
+        ("FCF Change / Assets (%)", True),
         ("EPS Trend Consistency (0-1)", True),
         ("FCF Trend Consistency (0-1)", True),
     ],
+}
+DISCRETE_RANKING_METRICS = {
+    "EPS Trend Consistency (0-1)",
+    "FCF Trend Consistency (0-1)",
+}
+CONTINUOUS_RANKING_METRICS = {
+    metric
+    for factors in RANKING_GROUPS.values()
+    for metric, _ in factors
+    if metric not in DISCRETE_RANKING_METRICS
+}
+SECTOR_EXCLUSIONS_BY_FACTOR = {
+    "STA (%)": {"Financials", "Utilities", "Real Estate"},
+    "EBIT/TEV (%)": {"Financials", "Utilities", "Real Estate"},
 }
 RANKING_WEIGHTS = {
     "Accruals and Manipulation": 0.20,
@@ -106,10 +127,16 @@ RANKING_WEIGHTS = {
     "Recent Operational Improvements": 0.20,
 }
 RANKING_FACTOR_WEIGHTS = {
+    "Recent Operational Improvements": {
+        "Change in ROA (pp)": 0.20,
+        "FCF Change / Assets (%)": 0.20,
+        "EPS Trend Consistency (0-1)": 0.30,
+        "FCF Trend Consistency (0-1)": 0.30,
+    },
     "Financial Strength": {
         "Gross Profitability": 0.30,
-        "Gross Margin Stability (0-1)": 0.30,
-        "Return on Assets (%)": 0.10,
+        "Gross Margin Stability (0-1)": 0.20,
+        "Return on Assets (%)": 0.20,
         "Current Ratio": 0.10,
         "Return on Equity (%)": 0.10,
         "Net Share Issuance (NEQISS, %)": 0.10,
@@ -117,11 +144,11 @@ RANKING_FACTOR_WEIGHTS = {
 }
 SCORE_EXPLANATIONS = {
     "Composite Score": "Average of the available screening group scores; each group has an equal 20% weight.",
-    "Accruals and Manipulation Score": "Average of sector percentiles for STA and SNOA. Lower values score better.",
-    "Financial Distress Score": "Average of lower-is-better Debt/Equity and higher Operating Cash Flow/Assets.",
-    "Value and Franchise Score": "Average of lower P/E, plus higher EBIT/TEV, ROC, and Asset Turnover.",
-    "Financial Strength Score": "Gross Profitability and Gross Margin Stability each receive 30%; ROA, median-relative Current Ratio, ROE, and lower Net Share Issuance each receive 10%.",
-    "Recent Operational Improvements Score": "Average of sector percentiles for EPS and FCF annual growth and three-year trend consistency.",
+    "Accruals and Manipulation Score": "Average of sector percentiles for STA and change in SNOA after global 2nd–98th percentile winsorization. STA ranking omits Financials, Utilities, and Real Estate.",
+    "Financial Distress Score": "Average of lower-is-better Debt/Equity and Debt/Assets, plus higher Operating Cash Flow/Assets.",
+    "Value and Franchise Score": "Average of higher Earnings Yield, EBIT/TEV, ROC, and Asset Turnover. EBIT/TEV ranking omits Financials, Utilities, and Real Estate.",
+    "Financial Strength Score": "Gross Profitability receives 30%; Gross Margin Stability and ROA receive 20% each; Current Ratio, ROE, and lower Net Share Issuance receive 10% each.",
+    "Recent Operational Improvements Score": "EPS and FCF trend consistency receive 30% each; Change in ROA and FCF Change/Assets receive 20% each.",
 }
 RANKING_COLUMNS = [
     "Overall Rank",
@@ -136,9 +163,9 @@ METADATA_COLUMNS = [
     "Restatement Flag",
 ]
 MONETARY_COLUMNS = {"Revenue", "Net Income", "Free Cash Flow"}
-FORMULA_VERSION = "1.8.0"
+FORMULA_VERSION = "1.9.0"
 SNAPSHOT_LABEL = "November 21, 2026"
-DATA_VERSION = "screening-neqiss-consistency-drawdown-v1-8-2026-12-03"
+DATA_VERSION = "scaled-change-ranking-v1-9-2026-12-06"
 BACKTEST_VERSION = "public-backtests-v1-2026-12-04"
 BACKTEST_SUMMARY_FILE = Path(__file__).parent / "sp500_backtest_summary.csv"
 BACKTEST_NAV_FILE = Path(__file__).parent / "sp500_backtest_nav.csv"
@@ -179,6 +206,32 @@ def load_metrics(data_version: str) -> pd.DataFrame:
     return data
 
 
+def percentile_rank(
+    values: pd.Series, sectors: pd.Series, *, higher_is_better: bool
+) -> pd.Series:
+    ranks = values.groupby(sectors, dropna=False).rank(
+        method="average", ascending=True
+    )
+    counts = values.groupby(sectors, dropna=False).transform("count")
+    denominator = (counts - 1).where(counts.gt(1))
+    scores = ((ranks - 1) / denominator).mul(100)
+    scores = scores.where(counts.gt(1), 50).where(values.notna())
+    return scores if higher_is_better else 100 - scores
+
+
+def winsorize(
+    values: pd.Series,
+    lower=0.02,
+    upper=0.98,
+    reference_values: pd.Series | None = None,
+) -> pd.Series:
+    eligible = (reference_values if reference_values is not None else values).dropna()
+    if eligible.empty:
+        return values
+    low, high = eligible.quantile([lower, upper])
+    return values.clip(lower=low, upper=high)
+
+
 def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
     ranked = data.copy()
     usable = ranked[STATUS_COLUMN].eq("OK")
@@ -210,31 +263,28 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
                 values = values.where(values.abs() <= 500)
             if metric == "ROC (%)":
                 values = values.where(values.abs() <= 500)
-            if metric in {"EPS Growth (%)", "FCF Growth (%)"}:
-                values = values.where(values.between(-1000, 1000))
             if metric == "EBIT/TEV (%)":
                 values = values.where(values.abs() <= 500)
-            if metric == "SNOA (%)":
-                lower = values.groupby(ranked["Sector"], dropna=False).transform(
-                    lambda series: series.quantile(0.01)
-                )
-                upper = values.groupby(ranked["Sector"], dropna=False).transform(
-                    lambda series: series.quantile(0.99)
-                )
-                values = values.clip(lower=lower, upper=upper)
+            excluded_sectors = SECTOR_EXCLUSIONS_BY_FACTOR.get(metric)
+            if excluded_sectors:
+                values = values.mask(ranked["Sector"].isin(excluded_sectors))
+            if metric in CONTINUOUS_RANKING_METRICS:
+                values = winsorize(values)
 
             if direction == "sector_median":
                 sector_medians = values.groupby(
                     ranked["Sector"], dropna=False
                 ).transform("median")
                 relative = -(values - sector_medians).abs()
-                score = relative.groupby(
-                    ranked["Sector"], dropna=False
-                ).rank(pct=True) * 100
+                score = percentile_rank(
+                    relative, ranked["Sector"], higher_is_better=True
+                )
             else:
-                score = values.groupby(
-                    ranked["Sector"], dropna=False
-                ).rank(pct=True, ascending=bool(direction)) * 100
+                score = percentile_rank(
+                    values,
+                    ranked["Sector"],
+                    higher_is_better=bool(direction),
+                )
             factor_scores[metric] = score
 
         factor_frame = pd.DataFrame(factor_scores, index=ranked.index)
@@ -542,8 +592,11 @@ if section == "Overview":
     with st.container(border=True):
         st.subheader("Filter companies")
         st.caption(
-            "Choose sectors and metric ranges. Companies must meet every selected "
-            "range; leave a category unchanged to ignore it."
+            "Choose sectors and metric ranges; selected ranges are combined. "
+            "Continuous ranking factors are clipped at the global 2nd/98th percentiles "
+            "then ranked within GICS sectors. STA and EBIT/TEV are not ranked for "
+            "Financials, Utilities, or Real Estate; those companies remain eligible "
+            "on other factors."
         )
         sector_column, status_column = st.columns([3, 2])
         selected_sectors = sector_column.multiselect(
@@ -576,7 +629,13 @@ if section == "Overview":
                 )
                 active_metric_filters.extend(chosen_metrics)
                 for metric in chosen_metrics:
-                    values = pd.to_numeric(metrics[metric], errors="coerce").dropna()
+                    filter_values = pd.to_numeric(metrics[metric], errors="coerce")
+                    if metric in CONTINUOUS_RANKING_METRICS:
+                        filter_values = winsorize(
+                            filter_values,
+                            reference_values=filter_values.where(successful),
+                        )
+                    values = filter_values.dropna()
                     if values.empty:
                         st.caption(f"{metric}: no reported values")
                         screen = screen.iloc[0:0]
@@ -595,14 +654,17 @@ if section == "Overview":
                         value=(low, high),
                         key=f"range_{group_name}_{metric}",
                         help=(
-                            "Range uses all available company records before other "
-                            "filters. Only companies with a reported value are included."
+                            "Continuous values use the global 2nd/98th percentile "
+                            "bounds. Only companies with a reported value are included."
                         ),
                         format="%.2f",
                     )
+                    screen_values = filter_values.reindex(screen.index)
                     screen = screen[
-                        screen[metric].notna()
-                        & screen[metric].between(selected_range[0], selected_range[1])
+                        screen_values.notna()
+                        & screen_values.between(
+                            selected_range[0], selected_range[1]
+                        )
                     ]
         st.caption(
             f"{len(selected_sectors) or 'All'} sector(s) · "
@@ -760,7 +822,9 @@ else:
         ("EBITDA Margin (%)", "(Operating income + depreciation and amortization) ÷ revenue × 100"),
         ("Net Profit Margin (%)", "Net income ÷ revenue × 100"),
         ("Return on Assets (%)", "Net income ÷ total assets × 100"),
-        ("Return on Equity (%)", "Net income ÷ total equity × 100"),
+        ("Change in ROA (pp)", "Current annual ROA (%) − prior annual ROA (%), using consecutive fiscal years"),
+        ("Return on Equity (%)", "Net income ÷ positive total equity × 100; missing when equity is zero or negative"),
+        ("Debt / Total Assets (%)", "Total debt ÷ total assets × 100"),
         ("Asset Turnover", "Revenue ÷ total assets"),
         ("Operating Cash Flow / Assets (%)", "Operating cash flow ÷ total assets × 100"),
         ("EBIT/TEV (%)", "Operating income ÷ enterprise value × 100"),
@@ -770,10 +834,13 @@ else:
         ("Net Equity Issuance (%)", "(Share issuance − share repurchases) ÷ current market capitalization × 100"),
         ("Net Share Issuance (NEQISS, %)", "(Shares outstanding this year − prior-year shares outstanding) ÷ prior-year shares outstanding × 100"),
         ("P/E Ratio", "Current share price ÷ positive trailing EPS"),
-        ("Debt/Equity", "Total debt ÷ total equity"),
+        ("Earnings Yield (%)", "Positive trailing EPS ÷ current share price × 100, capped to 0–25%"),
+        ("Debt/Equity", "Total debt ÷ positive total equity; missing when equity is zero or negative"),
         ("Current Ratio", "Current assets ÷ current liabilities"),
         ("EPS Growth (%)", "(Current annual EPS − prior annual EPS) ÷ absolute prior annual EPS × 100"),
         ("FCF Growth (%)", "(Current annual free cash flow − prior annual free cash flow) ÷ absolute prior annual free cash flow × 100"),
+        ("FCF Change / Assets (%)", "(Current annual FCF − prior annual FCF) ÷ current total assets × 100"),
+        ("Change in SNOA (pp)", "Current annual SNOA (%) − prior annual SNOA (%), using consecutive fiscal years"),
         ("EPS Trend Consistency (0-1)", "1 if EPS rises in both consecutive years; 0.5 if latest EPS exceeds the value two years earlier but the trend was not monotonic; otherwise 0"),
         ("FCF Trend Consistency (0-1)", "Same consistency score applied to free cash flow"),
         ("Trailing 1-Year Price Return (%)", "Provider-reported 52-week price change × 100"),
@@ -785,19 +852,26 @@ else:
 
     st.subheader("Ranking")
     st.markdown(
-        "Each metric is converted to a sector-relative percentile. Metric percentiles "
-        "are averaged within five equally weighted screening areas: "
-        "**Accruals and Manipulation**, **Financial Distress**, "
+        "Each metric is converted to a sector-relative percentile using "
+        "(rank − 1) ÷ (N − 1) × 100; a single eligible observation receives 50. "
+        "The five groups—**Accruals and Manipulation**, **Financial Distress**, "
         "**Value and Franchise**, **Financial Strength**, and "
-        "**Recent Operational Improvements**. STA and SNOA are reverse-ranked "
-        "because lower values indicate better accrual quality. Within Financial "
-        "Strength, Gross Profitability and Gross Margin Stability receive 30% each; "
-        "ROA, median-relative Current Ratio, ROE, and lower Net Share Issuance receive "
-        "10% each. Lower P/E and "
-        "Debt/Equity rank better, while EBIT/TEV, ROC, returns, and growth "
-        "rank higher. Available weights are renormalized for missing groups. A "
-        "company needs at least three available group scores; missing values are "
-        "excluded, not imputed."
+        "**Recent Operational Improvements**—each receive 20% of the composite. "
+        "Every continuous factor is winsorized at the 2nd and 98th percentiles "
+        "across the eligible universe; the discrete EPS/FCF trend scores are not. "
+        "Winsorized values are then converted to sector-relative percentiles. STA "
+        "and EBIT/TEV are not ranked for Financials, Utilities, or Real Estate, "
+        "although those companies remain eligible for their other factors. Lower "
+        "STA, Change in SNOA, "
+        "Debt/Equity, Debt/Assets, and NEQISS score better; higher earnings yield, "
+        "EBIT/TEV, profitability, cash flow, and consistency score better. "
+        "Within Financial Strength, Gross Profitability receives 30%; Gross Margin "
+        "Stability and ROA receive 20% each; Current Ratio, ROE, and NEQISS receive "
+        "10% each. In Recent Operational Improvements, EPS and FCF consistency "
+        "receive 30% each, while Change in ROA and FCF Change/Assets receive 20% "
+        "each. Missing factor weights are renormalized within a group, and missing "
+        "group weights are renormalized in the composite. A successful company needs "
+        "at least three of five group scores to receive an overall rank."
     )
     with st.expander("Score explanations", expanded=False):
         for score_name, explanation in SCORE_EXPLANATIONS.items():
@@ -807,12 +881,13 @@ else:
     st.markdown(
         """
 - **Missing values:** Missing inputs produce no metric. They display as “—”, are excluded from ranks, and are never replaced with zero or an average.
-- **Invalid denominators:** Ratios are omitted when a denominator is missing, zero, or makes the result meaningless. P/E requires positive earnings; ROE and Debt/Equity require positive book equity.
-- **Outlier guards:** P/E above 1000, EPS or FCF growth above 1000% or below -1000%, ROC or ROE above 500% in absolute value, Debt/Equity above 50, and Current Ratio above 10 are excluded. EPS and FCF percentage growth are missing when prior-year values are zero or negative.
+- **Invalid denominators:** Ratios are omitted when a denominator is missing, zero, or makes the result meaningless. P/E and Earnings Yield require positive earnings; ROE and Debt/Equity are missing when book equity is zero or negative. Debt/Assets is retained as a leverage measure regardless of equity.
+- **Range handling:** Negative gross, operating, EBITDA, and net margins are floored at -30%. Earnings Yield is capped at 0–25%. Every continuous ranking factor is winsorized at the 2nd and 98th percentiles across the eligible universe before sector-relative ranking; discrete trend consistency scores are not clipped.
 - **Invalid growth:** EPS and FCF percentage growth are missing when prior-year EPS or FCF is zero or negative.
-- **Ranking winsorization:** SNOA keeps its raw reported value. Ranking clips sector-relative SNOA values at the 1st and 99th percentiles.
+- **Sector exclusions:** Financials, Utilities, and Real Estate are excluded from the STA and EBIT/TEV factor ranking distributions. They remain eligible for the rest of the composite.
 - **New screening metrics:** EBIT/TEV uses operating income divided by enterprise value, using reported enterprise value or market capitalization plus debt minus cash as a fallback. ROC uses operating income divided by debt plus equity minus cash.
 - **Trend consistency:** EPS and FCF use the latest three annual observations. Score 1 requires two consecutive increases; 0.5 means positive net growth over two years despite a dip; 0 means no positive two-year growth. Fewer than three valid observations are unscored.
+- **Scaled changes:** Change in ROA and Change in SNOA are current-year minus prior-year percentage values, expressed in percentage points. FCF Change/Assets is the change in annual FCF divided by current-year total assets. These require consecutive fiscal years; raw EPS and FCF growth remain visible but are not ranking inputs.
 - **Period alignment:** Calculated metrics use the annual fiscal periods provided by the source. Companies with different fiscal year ends are not pooled into calendar periods.
 - **Currency:** Each row carries the provider-reported reporting currency. Ratios use numerator and denominator from the same company; monetary sector comparisons are grouped by currency.
 - **Share counts:** NEQISS uses balance-sheet Ordinary Shares Number, falling back to Share Issued when unavailable. Positive values indicate net share issuance; negative values indicate a reduction in shares. Basic EPS uses reported basic weighted-average shares. Provider split adjustments are not independently verified.

@@ -18,7 +18,7 @@ UNIVERSE_FILE = Path(
 )
 OUTPUT_SNAPSHOT = ROOT / "sp500_all_company_metrics.csv"
 OUTPUT_HISTORY = ROOT / "sp500_three_year_historical_metrics.csv"
-FORMULA_VERSION = "1.8.0"
+FORMULA_VERSION = "1.9.0"
 SHARE_COUNT_ALIASES = [
     "Ordinary Shares Number",
     "Common Stock Shares Outstanding",
@@ -106,6 +106,10 @@ def gross_margin_stability(values):
 
 def positive(value):
     return value if not pd.isna(value) and float(value) > 0 else np.nan
+
+
+def floor_margin(value):
+    return max(float(value), -30.0) if not pd.isna(value) else np.nan
 
 
 def calculate(ticker, record, universe_row=None):
@@ -295,6 +299,12 @@ def calculate(ticker, record, universe_row=None):
         pe = positive(price) / positive(trailing_eps)
     if pd.isna(pe) or float(pe) <= 0 or float(pe) > 1000:
         pe = np.nan
+    earnings_yield_eps = (
+        positive(trailing_eps) if not pd.isna(trailing_eps) else positive(eps)
+    )
+    earnings_yield = safe_div(earnings_yield_eps, positive(price)) * 100
+    if not pd.isna(earnings_yield):
+        earnings_yield = float(np.clip(earnings_yield, 0, 25))
 
     sta = safe_div(net_income - cfo, positive(total_assets)) * 100 if not pd.isna(net_income) and not pd.isna(cfo) else np.nan
     if not pd.isna(sta) and abs(float(sta)) > 500:
@@ -306,10 +316,18 @@ def calculate(ticker, record, universe_row=None):
         else np.nan
     )
     snoa = safe_div(snoa_numerator, positive(prior_assets)) * 100
-    roe = safe_div(net_income, positive(equity)) * 100
+    roe = (
+        safe_div(net_income, equity) * 100
+        if pd.notna(equity) and equity > 0
+        else np.nan
+    )
     if not pd.isna(roe) and abs(float(roe)) > 500:
         roe = np.nan
-    debt_to_equity = safe_div(total_debt, positive(equity))
+    debt_to_equity = (
+        safe_div(total_debt, equity)
+        if pd.notna(equity) and equity > 0
+        else np.nan
+    )
     if not pd.isna(debt_to_equity) and float(debt_to_equity) > 50:
         debt_to_equity = np.nan
     current_ratio = safe_div(positive(current_assets), positive(current_liabilities))
@@ -332,11 +350,12 @@ def calculate(ticker, record, universe_row=None):
         "Reporting Currency": info.get("currency") or info.get("financialCurrency") or np.nan,
         "Gross Profitability": safe_div(gross_profit, positive(total_assets)),
         "Gross Margin Stability (0-1)": gross_margin_stability_score,
-        "Gross Margin (%)": safe_div(gross_profit, positive(revenue)) * 100,
-        "Operating Margin (%)": safe_div(operating_income, positive(revenue)) * 100,
-        "EBITDA Margin (%)": safe_div(ebitda, positive(revenue)) * 100,
-        "Net Profit Margin (%)": safe_div(net_income, positive(revenue)) * 100,
+        "Gross Margin (%)": floor_margin(safe_div(gross_profit, positive(revenue)) * 100),
+        "Operating Margin (%)": floor_margin(safe_div(operating_income, positive(revenue)) * 100),
+        "EBITDA Margin (%)": floor_margin(safe_div(ebitda, positive(revenue)) * 100),
+        "Net Profit Margin (%)": floor_margin(safe_div(net_income, positive(revenue)) * 100),
         "Return on Assets (%)": safe_div(net_income, positive(total_assets)) * 100,
+        "Debt / Total Assets (%)": safe_div(total_debt, positive(total_assets)) * 100,
         "Return on Equity (%)": roe,
         "Asset Turnover": safe_div(revenue, positive(total_assets)),
         "Operating Cash Flow / Assets (%)": safe_div(cfo, positive(total_assets)) * 100,
@@ -351,6 +370,7 @@ def calculate(ticker, record, universe_row=None):
         ),
         "Net Share Issuance (NEQISS, %)": net_share_issuance,
         "P/E Ratio": pe,
+        "Earnings Yield (%)": earnings_yield,
         "Debt/Equity": debt_to_equity,
         "Current Ratio": current_ratio,
         "EPS Growth (%)": growth(eps, eps_prior, minimum_prior=0.10),
@@ -403,8 +423,6 @@ def main():
     snapshot = snapshot.drop(
         columns=[column for column in snapshot.columns if column.endswith("_Universe")]
     )
-    snapshot.to_csv(OUTPUT_SNAPSHOT, index=False)
-
     history_rows = []
     for ticker, record in records.items():
         if record.get("download_error") or not record.get("info"):
@@ -503,6 +521,24 @@ def main():
                 else np.nan
             )
             debt = get_value(balance, ["Total Debt"], column)
+            if pd.isna(debt):
+                current_debt = get_value(
+                    balance,
+                    ["Current Debt", "Current Debt And Lease Obligation"],
+                    column,
+                )
+                long_debt = get_value(
+                    balance,
+                    [
+                        "Long Term Debt",
+                        "Long Term Debt And Capital Lease Obligation",
+                    ],
+                    column,
+                )
+                if pd.notna(current_debt) or pd.notna(long_debt):
+                    debt = (0 if pd.isna(current_debt) else current_debt) + (
+                        0 if pd.isna(long_debt) else long_debt
+                    )
             cash = get_value(balance, ["Cash Cash Equivalents And Short Term Investments",
                                        "Cash And Cash Equivalents", "Cash And Short Term Investments"], column)
             current_assets = get_value(balance, ["Current Assets"], column)
@@ -525,10 +561,18 @@ def main():
                 else np.nan
             )
             snoa = safe_div(snoa_numerator, positive(prior_assets)) * 100
-            roe = safe_div(net_income, positive(equity)) * 100
+            roe = (
+                safe_div(net_income, equity) * 100
+                if pd.notna(equity) and equity > 0
+                else np.nan
+            )
             if not pd.isna(roe) and abs(float(roe)) > 500:
                 roe = np.nan
-            debt_to_equity = safe_div(debt, positive(equity))
+            debt_to_equity = (
+                safe_div(debt, equity)
+                if pd.notna(equity) and equity > 0
+                else np.nan
+            )
             if not pd.isna(debt_to_equity) and float(debt_to_equity) > 50:
                 debt_to_equity = np.nan
             current_ratio = safe_div(positive(current_assets), positive(current_liabilities))
@@ -544,14 +588,26 @@ def main():
                 "EPS (Basic)": eps,
                 "Shares Outstanding": shares_outstanding,
                 "Free Cash Flow": fcf,
+                "Total Assets": assets,
+                "Total Equity": equity,
+                "Total Debt": debt,
                 "Gross Profitability": safe_div(gross_profit, positive(assets)),
-                "Gross Margin (%)": safe_div(gross_profit, positive(revenue)) * 100,
-                "Operating Margin (%)": safe_div(operating_income, positive(revenue)) * 100,
-                "EBITDA Margin (%)": safe_div(ebitda, positive(revenue)) * 100,
-                "Net Profit Margin (%)": safe_div(net_income, positive(revenue)) * 100,
+                "Gross Margin (%)": floor_margin(
+                    safe_div(gross_profit, positive(revenue)) * 100
+                ),
+                "Operating Margin (%)": floor_margin(
+                    safe_div(operating_income, positive(revenue)) * 100
+                ),
+                "EBITDA Margin (%)": floor_margin(
+                    safe_div(ebitda, positive(revenue)) * 100
+                ),
+                "Net Profit Margin (%)": floor_margin(
+                    safe_div(net_income, positive(revenue)) * 100
+                ),
                 "Return on Assets (%)": safe_div(net_income, positive(assets)) * 100,
                 "Return on Equity (%)": roe,
                 "Asset Turnover": safe_div(revenue, positive(assets)),
+                "Debt / Total Assets (%)": safe_div(debt, positive(assets)) * 100,
                 "Debt/Equity": debt_to_equity,
                 "Current Ratio": current_ratio,
                 "EPS Growth (%)": growth(eps, eps_prior, minimum_prior=0.10),
@@ -567,6 +623,36 @@ def main():
             })
 
     history = pd.DataFrame(history_rows)
+    history = history.sort_values(["Ticker", "Fiscal Year"], kind="stable")
+    prior_year = history.groupby("Ticker")["Fiscal Year"].shift()
+    consecutive_year = history["Fiscal Year"].sub(prior_year).eq(1)
+    history["Change in ROA (pp)"] = (
+        history.groupby("Ticker")["Return on Assets (%)"]
+        .diff()
+        .where(consecutive_year)
+    )
+    prior_fcf = history.groupby("Ticker")["Free Cash Flow"].shift()
+    history["FCF Change / Assets (%)"] = (
+        (history["Free Cash Flow"] - prior_fcf)
+        .div(history["Total Assets"].where(history["Total Assets"].gt(0)))
+        .mul(100)
+        .where(consecutive_year)
+    )
+    history["Change in SNOA (pp)"] = (
+        history.groupby("Ticker")["SNOA (%)"]
+        .diff()
+        .where(consecutive_year)
+    )
+    latest_changes = history.groupby("Ticker", sort=False).tail(1)[
+        [
+            "Ticker",
+            "Change in ROA (pp)",
+            "FCF Change / Assets (%)",
+            "Change in SNOA (pp)",
+        ]
+    ]
+    snapshot = snapshot.merge(latest_changes, on="Ticker", how="left")
+    snapshot.to_csv(OUTPUT_SNAPSHOT, index=False)
     history.to_csv(OUTPUT_HISTORY, index=False)
     print(f"Saved {len(snapshot)} snapshot rows")
     print(f"Saved {len(history)} historical rows")
