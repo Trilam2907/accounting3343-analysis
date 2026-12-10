@@ -6,6 +6,8 @@ import streamlit as st
 
 
 DATA_FILE = Path(__file__).parent / "sp500_all_company_metrics.csv"
+PRICE_FILE = Path(__file__).parent / "sp500_backtest_prices.csv.gz"
+PRICE_DATA_VERSION = "public-prices-2026-07-01"
 IDENTIFIER_COLUMNS = ["Company", "Ticker", "Sector", "Reporting Currency"]
 STATUS_COLUMN = "Download Status"
 METRIC_COLUMNS = [
@@ -404,6 +406,170 @@ def show_table(data: pd.DataFrame, *, height: int | None = None) -> None:
 
 
 @st.cache_data
+def load_stock_prices(price_data_version: str) -> pd.DataFrame:
+    if not PRICE_FILE.is_file():
+        raise FileNotFoundError(f"Price history not found: {PRICE_FILE.name}")
+    return pd.read_csv(PRICE_FILE, parse_dates=["Date"])
+
+
+def render_stock_research(metrics: pd.DataFrame) -> None:
+    st.header("Stock Research")
+    selected_ticker = st.session_state.get("stock_research_ticker")
+    if selected_ticker:
+        selected = metrics.loc[metrics["Ticker"].eq(selected_ticker)]
+        if selected.empty:
+            st.error(f"Could not find {selected_ticker} in the company snapshot.")
+            return
+        company = selected.iloc[0]
+        if st.button("← All stocks"):
+            del st.session_state["stock_research_ticker"]
+            st.session_state["stock_research_table_version"] = (
+                st.session_state.get("stock_research_table_version", 0) + 1
+            )
+            st.rerun()
+
+        st.subheader(f"{company['Ticker']} · {company['Company']}")
+        st.caption(
+            f"{company['Sector']} · {company['Reporting Currency']} reporting · "
+            f"Financial snapshot: {SNAPSHOT_LABEL} · Formula version {FORMULA_VERSION}"
+        )
+        score_columns = st.columns(4)
+        rank = company["Overall Rank"]
+        score_columns[0].metric(
+            "Overall rank",
+            f"#{int(rank)}" if pd.notna(rank) else "Not ranked",
+        )
+        score_columns[1].metric(
+            "Composite score", format_number(company["Composite Score"])
+        )
+        score_columns[2].metric(
+            "Sector rank",
+            f"#{int(company['Sector Rank'])}"
+            if pd.notna(company["Sector Rank"])
+            else "—",
+        )
+        gate_status = (
+            "Incomplete"
+            if company[STATUS_COLUMN] != "OK"
+            else "Pass"
+            if bool(company["Safety Gate"])
+            else "Excluded"
+        )
+        score_columns[3].metric("Safety gate", gate_status)
+
+        st.subheader("Factor scores")
+        factor_columns = st.columns(len(RANKING_GROUPS))
+        for column, group in zip(factor_columns, RANKING_GROUPS):
+            column.metric(
+                group,
+                format_number(company[f"{group} Score"]),
+                help=SCORE_EXPLANATIONS[f"{group} Score"],
+            )
+
+        st.subheader("Historical price")
+        try:
+            prices = load_stock_prices(PRICE_DATA_VERSION)
+        except (FileNotFoundError, pd.errors.ParserError) as error:
+            st.error(f"Could not load historical prices: {error}")
+        else:
+            history = prices.loc[
+                prices["Ticker"].eq(selected_ticker), ["Date", "Adj Close"]
+            ].dropna()
+            if history.empty:
+                st.info("No bundled adjusted-price history is available for this stock.")
+            else:
+                history = history.sort_values("Date").set_index("Date")
+                latest_price_date = history.index.max()
+                period = st.selectbox(
+                    "Price history",
+                    ["1 year", "3 years", "All available"],
+                    key="stock_research_price_period",
+                    label_visibility="collapsed",
+                )
+                if period == "1 year":
+                    history = history.loc[
+                        history.index >= latest_price_date - pd.DateOffset(years=1)
+                    ]
+                elif period == "3 years":
+                    history = history.loc[
+                        history.index >= latest_price_date - pd.DateOffset(years=3)
+                    ]
+                st.line_chart(
+                    history["Adj Close"],
+                    y_label="Adjusted close",
+                    height=320,
+                )
+                st.caption(
+                    f"Bundled Yahoo Finance adjusted prices through "
+                    f"{latest_price_date:%Y-%m-%d}; historical data, not live pricing."
+                )
+
+        st.subheader("Available metrics")
+        detail_metrics = pd.DataFrame(
+            [
+                {"Metric": metric, "Value": company[metric]}
+                for metric in METRIC_COLUMNS
+                if pd.notna(company[metric])
+            ],
+            columns=["Metric", "Value"],
+        )
+        show_table(detail_metrics)
+        st.caption(
+            "This profile uses the static financial snapshot. Missing source values "
+            "are omitted; ratios and scores are not real-time."
+        )
+        return
+
+    st.caption(
+        "Browse the full company snapshot, including incomplete downloads. Select "
+        "a row to open its research profile."
+    )
+    search = st.text_input("Search by ticker or company")
+    all_sectors = sorted(metrics["Sector"].dropna().astype(str).unique())
+    selected_sectors = st.multiselect("Filter sectors", all_sectors)
+    stocks = metrics.copy()
+    if search.strip():
+        match = stocks["Ticker"].str.contains(search.strip(), case=False, na=False)
+        match |= stocks["Company"].str.contains(search.strip(), case=False, na=False)
+        stocks = stocks[match]
+    if selected_sectors:
+        stocks = stocks[stocks["Sector"].isin(selected_sectors)]
+    stocks = stocks.sort_values(
+        ["Overall Rank", "Ticker"], kind="stable", na_position="last"
+    )
+    st.caption(f"{len(stocks):,} companies")
+    stock_columns = [
+        "Company",
+        "Ticker",
+        "Sector",
+        "Overall Rank",
+        "Composite Score",
+        *[f"{group} Score" for group in RANKING_GROUPS],
+        STATUS_COLUMN,
+    ]
+    table_version = st.session_state.get("stock_research_table_version", 0)
+    selection = st.dataframe(
+        stocks[stock_columns].reset_index(drop=True),
+        hide_index=True,
+        width="stretch",
+        height=520,
+        on_select="rerun",
+        selection_mode="single-row",
+        key=f"stock_research_table_{table_version}",
+        column_config={
+            "Overall Rank": st.column_config.NumberColumn(format="%d"),
+            "Composite Score": st.column_config.NumberColumn(format="%.1f"),
+        },
+    )
+    selected_rows = selection.selection.rows
+    if selected_rows:
+        st.session_state["stock_research_ticker"] = stocks.iloc[
+            selected_rows[0]
+        ]["Ticker"]
+        st.rerun()
+
+
+@st.cache_data
 def load_experiments(experiment_version: str) -> tuple[pd.DataFrame, ...]:
     required_files = (
         EXPERIMENT_SUMMARY_FILE,
@@ -564,10 +730,9 @@ successful = metrics[STATUS_COLUMN].eq("OK")
 sectors = sorted(metrics["Sector"].dropna().astype(str).unique())
 metrics = add_rankings(metrics)
 
-section = st.radio(
+section = st.sidebar.radio(
     "Section",
-    ["Overview", "Backtesting", "Methodology"],
-    horizontal=True,
+    ["Overview", "Stock Research", "Backtesting", "Methodology"],
     label_visibility="collapsed",
 )
 
@@ -666,7 +831,10 @@ if section == "Overview":
     if len(selected_sectors) == 1:
         visible_ranking_columns.append("Sector Rank")
 
-if section == "Overview":
+if section == "Stock Research":
+    render_stock_research(metrics)
+
+elif section == "Overview":
     st.header("Overview")
     metric_columns = st.columns(4)
     metric_columns[0].metric("S&P 500 universe", f"{len(metrics):,}")

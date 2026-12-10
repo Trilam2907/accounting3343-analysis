@@ -55,10 +55,14 @@ P/E values above 1000, EPS or FCF growth outside -1000% to 1000%, ROE/ROC outsid
 Sector filters and peer rankings use the 11 broad GICS sectors from the S&P 500
 constituent list, rather than Yahoo Finance's inconsistent sector/category labels.
 
-The app has three sections: an overview with universe and active-screen summaries,
-backtesting, and methodology with formulas and data-quality coverage. The supplied
-metric list included only a subset of the referenced 97 definitions; unprovided
-definitions are not inferred or presented as implemented.
+The app has four sections: Overview with universe and active-screen summaries,
+Stock Research with a searchable, selectable company list and individual company
+profiles, Backtesting, and Methodology with formulas and data-quality coverage. Stock
+profiles show current snapshot ranks, factor-group scores, available metrics, and a
+historical adjusted-price chart from the bundled price file. The chart is explicitly
+dated because the price history is not live. The supplied metric list included only a
+subset of the referenced 97 definitions; unprovided definitions are not inferred or
+presented as implemented.
 
 Company rankings use global 2nd–98th percentile winsorization followed by sector-relative
 percentile scores. Stocks in the worst 5% of winsorized STA, SNOA, or Debt/Equity within
