@@ -816,11 +816,26 @@ successful = metrics[STATUS_COLUMN].eq("OK")
 sectors = sorted(metrics["Sector"].dropna().astype(str).unique())
 metrics = add_rankings(metrics)
 
-section = st.sidebar.radio(
-    "Section",
-    ["Overview", "Stock Research", "Backtesting", "Methodology"],
-    label_visibility="collapsed",
-)
+with st.sidebar:
+    st.markdown("### Equity Research")
+    st.caption("S&P 500 screening and company analysis")
+    st.divider()
+    st.markdown("#### Navigate")
+    section = st.radio(
+        "Section",
+        ["Overview", "Stock Research", "Backtesting", "Methodology"],
+        captions=[
+            "Screen the full company universe",
+            "Explore individual company profiles",
+            "Compare portfolio strategies",
+            "Review model rules and metrics",
+        ],
+        label_visibility="collapsed",
+        key="app_section",
+    )
+    st.divider()
+    st.caption(f"Financial snapshot · {SNAPSHOT_LABEL}")
+    st.caption("Not live market data")
 
 visible_ranking_columns = [
     column
