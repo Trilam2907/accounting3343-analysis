@@ -177,8 +177,6 @@ EXPERIMENT_DESCRIPTIONS = {
     "Value-First Weights": "Top 50 with Value/Quality/Strength/Earnings Quality/Growth weights of 35/25/20/10/10 and the safety gate applied.",
     "Universe-Wide Percentiles": "Top 50 using factor percentiles across the full universe, then the safety gate.",
     "Sector-Relative Percentiles": "Top 50 using factor percentiles within each GICS sector, then the safety gate.",
-    "Core Top 50": "Top 50 by the safety-gated, sector-relative value-first composite.",
-    "Buyback + Cash Flow Overlay": "Start with the top 100 composite scores; keep net share issuance at or below zero and operating cash flow/assets above the sector median, up to 50 holdings.",
 }
 
 
@@ -448,7 +446,6 @@ def render_experiments() -> None:
             "1 · Safety Gate",
             "2 · Group Weights",
             "3 · Sector Percentiles",
-            "4 · Buyback Overlay",
         ]
     )
     views = [
@@ -482,26 +479,6 @@ def render_experiments() -> None:
             "Sector-adjusted Sharpe uses daily active returns versus an equal-weighted "
             "sector benchmark, held at the portfolio's sector weights at each rebalance. "
             "Concentration values are averages across rebalance dates.",
-        ),
-        (
-            "Experiment 4",
-            [
-                "Variant",
-                "Mean Holdings",
-                "CAGR (%)",
-                "FF3 Alpha (Annualized, %)",
-                "FF3 Alpha t-stat",
-                "Carhart Alpha (Annualized, %)",
-                "Carhart Alpha t-stat",
-                "Factor Months",
-            ],
-            "Both variants use the safety-gated value-first composite. The overlay "
-            "starts with its top 100, then requires NEQISS <= 0 and Operating "
-            "Cash Flow/Assets above the sector median. FF3 and Carhart alpha are "
-            "monthly OLS intercepts annualized by multiplying by 12; t-statistics "
-            "are descriptive and the short sample limits statistical power. The "
-            "overlay has 24 factor months because no candidates qualified at the "
-            "first rebalance, and may hold fewer than 50 stocks when fewer qualify.",
         ),
     ]
     for tab, (experiment, columns, caption) in zip(experiment_tabs, views):

@@ -1,10 +1,6 @@
 import argparse
-import io
-import math
 import pickle
-import re
 import time
-import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -29,7 +25,6 @@ PRICE_FILE = ROOT / "sp500_backtest_prices.csv.gz"
 EXPERIMENT_SUMMARY_FILE = ROOT / "sp500_backtest_experiments_summary.csv"
 EXPERIMENT_NAV_FILE = ROOT / "sp500_backtest_experiments_nav.csv"
 EXPERIMENT_HOLDINGS_FILE = ROOT / "sp500_backtest_experiments_holdings.csv"
-FACTOR_FILE = ROOT / "sp500_backtest_factor_returns.csv"
 PRICE_START = pd.Timestamp("2022-06-01", tz="UTC")
 PRICE_END = pd.Timestamp("2026-07-02", tz="UTC")
 REBALANCE_DATES = pd.to_datetime(
@@ -44,8 +39,6 @@ EXPERIMENT_VARIANTS = {
     "Value-First Weights": "Experiment 2",
     "Universe-Wide Percentiles": "Experiment 3",
     "Sector-Relative Percentiles": "Experiment 3",
-    "Core Top 50": "Experiment 4",
-    "Buyback + Cash Flow Overlay": "Experiment 4",
 }
 EXPERIMENT_GROUP_WEIGHTS = {
     "Value & Franchise": 0.35,
@@ -731,113 +724,7 @@ def experiment_selections(signals):
             .copy()
         )
 
-    core = scores["Value-First Weights"]
-    candidates = (
-        core[core["Eligible"]]
-        .sort_values(["Composite Score", "Ticker"], ascending=[False, True])
-        .head(100)
-        .copy()
-    )
-    sector_cashflow_medians = pd.to_numeric(
-        signals["Operating Cash Flow / Assets (%)"], errors="coerce"
-    ).groupby(signals["Sector"], dropna=False).transform("median")
-    candidates = candidates[
-        pd.to_numeric(candidates["Net Share Issuance (NEQISS, %)"], errors="coerce").le(0)
-        & pd.to_numeric(
-            candidates["Operating Cash Flow / Assets (%)"], errors="coerce"
-        ).gt(sector_cashflow_medians.reindex(candidates.index))
-    ]
-    selections["Core Top 50"] = selections["Value-First Weights"]
-    selections["Buyback + Cash Flow Overlay"] = candidates.head(50).copy()
     return selections
-
-
-def parse_factor_archive(content, wanted_columns):
-    with zipfile.ZipFile(io.BytesIO(content)) as archive:
-        name = next(
-            file_name
-            for file_name in archive.namelist()
-            if file_name.lower().endswith(".csv")
-        )
-        lines = archive.read(name).decode("latin-1").splitlines()
-    start = next(
-        index
-        for index, line in enumerate(lines)
-        if re.match(r"^\s*\d{6}\s*,", line)
-    )
-    end = start
-    while end < len(lines) and re.match(r"^\s*\d{6}\s*,", lines[end]):
-        end += 1
-    frame = pd.read_csv(
-        io.StringIO("\n".join(lines[start - 1 : end])),
-        skipinitialspace=True,
-    )
-    frame.columns = [str(column).strip() for column in frame.columns]
-    date_column = frame.columns[0]
-    frame = frame.rename(columns={date_column: "Month"})
-    frame["Month"] = pd.to_numeric(frame["Month"], errors="coerce")
-    frame = frame[frame["Month"].between(190001, 209912)].copy()
-    frame["Date"] = pd.to_datetime(
-        frame["Month"].astype("Int64").astype(str), format="%Y%m"
-    ) + pd.offsets.MonthEnd(0)
-    for column in wanted_columns:
-        frame[column] = pd.to_numeric(frame[column], errors="coerce")
-    return frame.set_index("Date")[wanted_columns].dropna(how="all") / 100
-
-
-def ensure_factor_returns():
-    if FACTOR_FILE.exists():
-        factors = pd.read_csv(FACTOR_FILE, parse_dates=["Date"]).set_index("Date")
-        return factors
-    urls = {
-        "ff3": (
-            "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
-            "F-F_Research_Data_Factors_CSV.zip"
-        ),
-        "momentum": (
-            "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
-            "F-F_Momentum_Factor_CSV.zip"
-        ),
-    }
-    ff3_response = requests.get(urls["ff3"], timeout=30)
-    ff3_response.raise_for_status()
-    momentum_response = requests.get(urls["momentum"], timeout=30)
-    momentum_response.raise_for_status()
-    ff3 = parse_factor_archive(
-        ff3_response.content, ["Mkt-RF", "SMB", "HML", "RF"]
-    )
-    momentum = parse_factor_archive(momentum_response.content, ["Mom"])
-    factors = ff3.join(momentum, how="inner").rename(
-        columns={"Mkt-RF": "Mkt-RF", "Mom": "WML"}
-    )
-    factors.index.name = "Date"
-    factors.reset_index().to_csv(FACTOR_FILE, index=False)
-    return factors
-
-
-def factor_alpha(monthly_returns, factors, factor_columns):
-    sample = pd.concat(
-        [
-            monthly_returns.rename("Portfolio"),
-            factors[factor_columns + ["RF"]],
-        ],
-        axis=1,
-        join="inner",
-    ).dropna()
-    if len(sample) < max(24, len(factor_columns) + 3):
-        return np.nan, np.nan, len(sample)
-    target = sample["Portfolio"] - sample["RF"]
-    design = np.column_stack(
-        [np.ones(len(sample)), sample[factor_columns].to_numpy()]
-    )
-    coefficients, _, _, _ = np.linalg.lstsq(design, target.to_numpy(), rcond=None)
-    residuals = target.to_numpy() - design @ coefficients
-    degrees_freedom = len(sample) - design.shape[1]
-    residual_variance = float(residuals @ residuals) / degrees_freedom
-    covariance = residual_variance * np.linalg.pinv(design.T @ design)
-    alpha_se = math.sqrt(max(float(covariance[0, 0]), 0))
-    alpha_t = coefficients[0] / alpha_se if alpha_se > 0 else np.nan
-    return coefficients[0] * 12 * 100, alpha_t, len(sample)
 
 
 def sector_comparison_metrics(
@@ -952,7 +839,6 @@ def build_experiments(signals_by_date, prices, benchmark_prices):
             selected["Rebalance Date"] = pd.Timestamp(rebalance_date)
             selections_by_variant[name][pd.Timestamp(rebalance_date)] = selected
 
-    factors = ensure_factor_returns()
     calendar = benchmark_prices.index[
         (benchmark_prices.index >= nearest_date(benchmark_prices.index, EXPERIMENT_REBALANCE_DATES[0]))
         & (benchmark_prices.index <= nearest_date(benchmark_prices.index, REBALANCE_DATES[-1]))
@@ -966,7 +852,6 @@ def build_experiments(signals_by_date, prices, benchmark_prices):
     nav_frame["S&P 500 (SPY)"] = benchmark_nav * 100
     summaries = []
     holdings_frames = []
-    all_variant_navs = {}
     for variant, experiment in EXPERIMENT_VARIANTS.items():
         variant_map = {variant: selections_by_variant[variant]}
         nav, daily_returns = portfolio_nav(
@@ -979,7 +864,6 @@ def build_experiments(signals_by_date, prices, benchmark_prices):
         if nav.empty:
             raise RuntimeError(f"No investable holdings were available for {variant}.")
         nav_frame[variant] = nav.reindex(calendar) / nav.iloc[0] * 100
-        all_variant_navs[variant] = (nav, daily_returns)
         metrics = performance_metrics(
             nav,
             daily_returns,
@@ -1028,25 +912,6 @@ def build_experiments(signals_by_date, prices, benchmark_prices):
         if variant_frames:
             holdings_frames.extend(variant_frames)
         summaries.append(metrics)
-
-    monthly_returns = {
-        variant: nav.resample("ME").last().pct_change().dropna()
-        for variant, (nav, _) in all_variant_navs.items()
-    }
-    factor_columns = ["Mkt-RF", "SMB", "HML"]
-    for item in summaries:
-        if item["Experiment"] != "Experiment 4":
-            continue
-        monthly = monthly_returns[item["Variant"]]
-        ff3_alpha, ff3_t, ff3_n = factor_alpha(monthly, factors, factor_columns)
-        carhart_alpha, carhart_t, carhart_n = factor_alpha(
-            monthly, factors, factor_columns + ["WML"]
-        )
-        item["FF3 Alpha (Annualized, %)"] = ff3_alpha
-        item["FF3 Alpha t-stat"] = ff3_t
-        item["Carhart Alpha (Annualized, %)"] = carhart_alpha
-        item["Carhart Alpha t-stat"] = carhart_t
-        item["Factor Months"] = min(ff3_n, carhart_n)
 
     summary = pd.DataFrame(summaries)
     summary.to_csv(EXPERIMENT_SUMMARY_FILE, index=False)

@@ -48,23 +48,5 @@ class RankingExperimentTests(unittest.TestCase):
         self.assertFalse(gated.loc[worst, "Eligible"])
         self.assertTrue(ungated.loc[worst, "Eligible"])
 
-    def test_buyback_overlay_applies_both_filters(self):
-        selections = build_backtests.experiment_selections(self.signals)
-        overlay = selections["Buyback + Cash Flow Overlay"]
-        sector_median = self.signals.groupby("Sector")[
-            "Operating Cash Flow / Assets (%)"
-        ].transform("median")
-
-        self.assertFalse(overlay.empty)
-        self.assertTrue(
-            overlay["Net Share Issuance (NEQISS, %)"].le(0).all()
-        )
-        self.assertTrue(
-            overlay["Operating Cash Flow / Assets (%)"].gt(
-                sector_median.reindex(overlay.index)
-            ).all()
-        )
-
-
 if __name__ == "__main__":
     unittest.main()
