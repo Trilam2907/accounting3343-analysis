@@ -155,7 +155,6 @@ RANKING_COLUMNS = [
     "Composite Score",
     "Safety Gate",
     "Safety Gate Reason",
-    "Price Drawdown Review",
     *[f"{group} Score" for group in RANKING_GROUPS],
 ]
 METADATA_COLUMNS = [
@@ -167,20 +166,19 @@ MONETARY_COLUMNS = {"Revenue", "Net Income", "Free Cash Flow"}
 FORMULA_VERSION = "1.10.0"
 SNAPSHOT_LABEL = "November 21, 2026"
 DATA_VERSION = "value-first-safety-v1-10-2026-12-06"
-BACKTEST_VERSION = "public-backtests-v1-2026-12-04"
-BACKTEST_SUMMARY_FILE = Path(__file__).parent / "sp500_backtest_summary.csv"
-BACKTEST_NAV_FILE = Path(__file__).parent / "sp500_backtest_nav.csv"
-BACKTEST_HOLDINGS_FILE = Path(__file__).parent / "sp500_backtest_holdings.csv"
-BACKTEST_FAILURES_FILE = Path(__file__).parent / "sp500_backtest_price_failures.csv"
-BACKTEST_GROUPS = {
-    "Full QV": ["S1 · Full QV"],
-    "Safety impact": ["S2A · Naive Value", "S2B · Cleansed Value"],
-    "Valuation head-to-head": [
-        "S3A · EBIT/TEV",
-        "S3B · Low P/E",
-        "S3C · ROC + EBIT/TEV",
-    ],
-    "Quality vs. value traps": ["S4A · Cheap Only", "S4B · Cheap + Quality"],
+EXPERIMENT_SUMMARY_FILE = Path(__file__).parent / "sp500_backtest_experiments_summary.csv"
+EXPERIMENT_NAV_FILE = Path(__file__).parent / "sp500_backtest_experiments_nav.csv"
+EXPERIMENT_HOLDINGS_FILE = Path(__file__).parent / "sp500_backtest_experiments_holdings.csv"
+EXPERIMENT_VERSION = "ranking-experiments-v1-2026-12-07"
+EXPERIMENT_DESCRIPTIONS = {
+    "Safety Gate OFF": "Top 50 by the value-first composite, without the hard safety gate.",
+    "Safety Gate ON": "Top 50 by the value-first composite after excluding the sector-worst 5% on STA, SNOA, or Debt/Equity.",
+    "Equal-Weight Groups": "Top 50 with equal 20% weights for each factor group and the safety gate applied.",
+    "Value-First Weights": "Top 50 with Value/Quality/Strength/Earnings Quality/Growth weights of 35/25/20/10/10 and the safety gate applied.",
+    "Universe-Wide Percentiles": "Top 50 using factor percentiles across the full universe, then the safety gate.",
+    "Sector-Relative Percentiles": "Top 50 using factor percentiles within each GICS sector, then the safety gate.",
+    "Core Top 50": "Top 50 by the safety-gated, sector-relative value-first composite.",
+    "Buyback + Cash Flow Overlay": "Start with the top 100 composite scores; keep net share issuance at or below zero and operating cash flow/assets above the sector median, up to 50 holdings.",
 }
 
 
@@ -269,17 +267,6 @@ def add_rankings(data: pd.DataFrame) -> pd.DataFrame:
             else ("Passed" if usable.loc[index] else "Incomplete download")
         )
     ranked["Safety Gate Reason"] = reasons
-
-    price_returns = pd.to_numeric(
-        ranked["Trailing 1-Year Price Return (%)"], errors="coerce"
-    )
-    ranked["Price Drawdown Review"] = pd.Series(
-        pd.NA, index=ranked.index, dtype="boolean"
-    )
-    has_price_return = price_returns.notna()
-    ranked.loc[has_price_return, "Price Drawdown Review"] = (
-        price_returns.loc[has_price_return] < -50
-    )
 
     for group_name, factors in RANKING_GROUPS.items():
         factor_scores = {}
@@ -419,178 +406,168 @@ def show_table(data: pd.DataFrame, *, height: int | None = None) -> None:
 
 
 @st.cache_data
-def load_backtests(backtest_version: str) -> tuple[pd.DataFrame, ...]:
+def load_experiments(experiment_version: str) -> tuple[pd.DataFrame, ...]:
     required_files = (
-        BACKTEST_SUMMARY_FILE,
-        BACKTEST_NAV_FILE,
-        BACKTEST_HOLDINGS_FILE,
-        BACKTEST_FAILURES_FILE,
+        EXPERIMENT_SUMMARY_FILE,
+        EXPERIMENT_NAV_FILE,
+        EXPERIMENT_HOLDINGS_FILE,
     )
     missing_files = [path.name for path in required_files if not path.is_file()]
     if missing_files:
-        raise FileNotFoundError(f"Backtest data not found: {', '.join(missing_files)}")
-
-    summary = pd.read_csv(BACKTEST_SUMMARY_FILE)
-    nav = pd.read_csv(BACKTEST_NAV_FILE, parse_dates=["Date"])
+        raise FileNotFoundError(
+            f"Experiment results not found: {', '.join(missing_files)}"
+        )
+    summary = pd.read_csv(EXPERIMENT_SUMMARY_FILE)
+    nav = pd.read_csv(EXPERIMENT_NAV_FILE, parse_dates=["Date"])
     holdings = pd.read_csv(
-        BACKTEST_HOLDINGS_FILE, parse_dates=["Rebalance Date", "Fiscal Date"]
+        EXPERIMENT_HOLDINGS_FILE, parse_dates=["Rebalance Date", "Fiscal Date"]
     )
-    failures = pd.read_csv(BACKTEST_FAILURES_FILE)
-    if "Strategy" not in summary or "Date" not in nav or "Strategy" not in holdings:
-        raise ValueError("Backtest data files are missing required columns.")
-    return summary, nav, holdings, failures
+    if not {"Experiment", "Variant"}.issubset(summary.columns):
+        raise ValueError("Experiment summary is missing required columns.")
+    if "Date" not in nav or "Variant" not in holdings:
+        raise ValueError("Experiment data files are missing required columns.")
+    return summary, nav, holdings
 
 
-def annual_return_table(
-    portfolio_nav: pd.Series, benchmark_nav: pd.Series
-) -> pd.DataFrame:
-    returns = pd.DataFrame(
-        {
-            "PORTFOLIO": portfolio_nav.pct_change(fill_method=None),
-            "BENCHMARK": benchmark_nav.reindex(portfolio_nav.index).pct_change(
-                fill_method=None
-            ),
-        }
-    )
-    if returns.empty:
-        return pd.DataFrame(columns=["YEAR", "PORTFOLIO", "BENCHMARK"])
-    returns.iloc[0] = 0.0
-    annual = (1 + returns).groupby(returns.index.year).prod().sub(1).mul(100)
-    return annual.rename_axis("YEAR").reset_index()
-
-
-def render_backtesting(universe_size: int) -> None:
+def render_experiments() -> None:
     try:
-        summary, nav, holdings, failures = load_backtests(BACKTEST_VERSION)
+        summary, nav, holdings = load_experiments(EXPERIMENT_VERSION)
     except (FileNotFoundError, ValueError, pd.errors.ParserError) as error:
-        st.error(f"Could not load backtest results: {error}")
+        st.error(f"Could not load experiment results: {error}")
         return
 
-    strategy_summary = summary[summary["Strategy"].ne("S&P 500 (SPY)")].copy()
-    price_coverage = max(universe_size - len(failures), 0)
-    overview = st.columns(3)
-    overview[0].metric(
-        "Price history coverage", f"{price_coverage:,} / {universe_size:,}"
-    )
-    overview[1].metric("Portfolio variants", f"{len(strategy_summary):,}")
-    overview[2].metric("Rebalance schedule", "Annual · June 30")
     st.warning(
-        "Public-data approximation, not a point-in-time institutional backtest. "
-        "It uses today's S&P 500 constituents retrospectively (survivorship bias), "
-        "latest provider statements with a 180-day reporting lag (possible restatements "
-        "and imperfect filing dates), Yahoo adjusted prices, and SPY as the index proxy. "
-        "Trading costs, taxes, and market impact are not modeled. Strategy 1 and "
-        "Strategy 4B have shorter valid histories because older trend observations "
-        "are unavailable; their actual test dates are shown below."
+        "These are exploratory public-data backtests, not evidence that a strategy "
+        "will outperform. They use today's S&P 500 constituents retrospectively, "
+        "revised provider statements with a 180-day fiscal lag, annual June rebalances, "
+        "market-cap weights, adjusted Yahoo prices, and no transaction costs. "
+        "Only the 2023, 2024, and 2025 rebalance vintages have full one-year outcomes."
     )
-    if not failures.empty:
-        with st.expander("Price-history coverage gaps", expanded=False):
-            show_table(failures)
-
-    group_tabs = st.tabs(list(BACKTEST_GROUPS))
-    for tab, (group_name, strategies) in zip(group_tabs, BACKTEST_GROUPS.items()):
-        with tab:
-            group_summary = strategy_summary[
-                strategy_summary["Strategy"].isin(strategies)
-            ].copy()
-            summary_columns = [
-                "Strategy",
-                "Start Date",
-                "End Date",
-                "Years Analyzed",
-                "CAGR (%)",
-                "Volatility (%)",
-                "Sharpe Ratio",
-                "Sortino Ratio",
+    experiment_tabs = st.tabs(
+        [
+            "1 · Safety Gate",
+            "2 · Group Weights",
+            "3 · Sector Percentiles",
+            "4 · Buyback Overlay",
+        ]
+    )
+    views = [
+        (
+            "Experiment 1",
+            [
+                "Variant",
+                "Mean Holdings",
                 "Maximum Drawdown (%)",
-                "Benchmark Return (%)",
-                "Excess Return (%)",
-                "Holding Win Rate (%)",
-            ]
-            st.caption(
-                "Returns, risk, and win rates use each strategy's available invested "
-                "period. Holding win rate is the share of selected stocks that beat "
-                "SPY during their next annual holding period. Sharpe and Sortino use "
-                "daily adjusted returns and a 0% risk-free/target rate."
-            )
-            show_table(group_summary[summary_columns])
+                "Sortino Ratio (MAR 5%)",
+                "Downside Volatility (MAR 5%, %)",
+            ],
+            "Sortino and downside volatility use a 5% annual minimum acceptable return "
+            "converted to a daily target; drawdown is based on the invested-period NAV.",
+        ),
+        (
+            "Experiment 2",
+            ["Variant", "Mean Holdings", "CAGR (%)", "Sharpe Ratio"],
+            "The same five factor definitions and intra-group weights are used in both "
+            "variants; only the outer group weights change. Both use the hard safety gate.",
+        ),
+        (
+            "Experiment 3",
+            [
+                "Variant",
+                "Mean Holdings",
+                "Mean Largest Sector Weight (%)",
+                "Mean Sector HHI",
+                "Sector-Adjusted Sharpe",
+            ],
+            "Sector-adjusted Sharpe uses daily active returns versus an equal-weighted "
+            "sector benchmark, held at the portfolio's sector weights at each rebalance. "
+            "Concentration values are averages across rebalance dates.",
+        ),
+        (
+            "Experiment 4",
+            [
+                "Variant",
+                "Mean Holdings",
+                "CAGR (%)",
+                "FF3 Alpha (Annualized, %)",
+                "FF3 Alpha t-stat",
+                "Carhart Alpha (Annualized, %)",
+                "Carhart Alpha t-stat",
+                "Factor Months",
+            ],
+            "Both variants use the safety-gated value-first composite. The overlay "
+            "starts with its top 100, then requires NEQISS <= 0 and Operating "
+            "Cash Flow/Assets above the sector median. FF3 and Carhart alpha are "
+            "monthly OLS intercepts annualized by multiplying by 12; t-statistics "
+            "are descriptive and the short sample limits statistical power. The "
+            "overlay has 24 factor months because no candidates qualified at the "
+            "first rebalance, and may hold fewer than 50 stocks when fewer qualify.",
+        ),
+    ]
+    for tab, (experiment, columns, caption) in zip(experiment_tabs, views):
+        with tab:
+            results = summary[summary["Experiment"].eq(experiment)].copy()
+            results["Description"] = results["Variant"].map(EXPERIMENT_DESCRIPTIONS)
+            columns.insert(1, "Description")
+            display_columns = [column for column in columns if column in results]
+            st.caption(caption)
+            show_table(results[display_columns])
 
-            selected_strategy = st.selectbox(
-                "Strategy details",
-                strategies,
-                key=f"backtest_strategy_{group_name}",
+            variants = results["Variant"].tolist()
+            selected_variant = st.selectbox(
+                "Variant details",
+                variants,
+                key=f"experiment_variant_{experiment}",
             )
             nav_data = nav.set_index("Date")
-            strategy_nav = nav_data[selected_strategy].dropna()
-            if strategy_nav.empty:
-                st.info("No invested-period NAV is available for this strategy.")
-                continue
-            start_date = strategy_nav.index[0]
-            benchmark_nav = nav_data["S&P 500 (SPY)"].loc[start_date:]
-            benchmark_nav = benchmark_nav / benchmark_nav.iloc[0] * 100
-            chart = pd.DataFrame(
-                {
-                    selected_strategy: strategy_nav / strategy_nav.iloc[0] * 100,
-                    "S&P 500 (SPY)": benchmark_nav,
-                }
-            ).dropna()
-            st.line_chart(
-                chart,
-                x_label="Date",
-                y_label="Growth of 100",
-                height=360,
-            )
-            st.subheader("Annual returns")
-            st.caption(
-                "Calendar-year returns in percent. The first and last years can be "
-                "partial; portfolio and SPY use the same available dates."
-            )
-            show_table(
-                annual_return_table(
-                    strategy_nav,
-                    nav_data["S&P 500 (SPY)"].reindex(strategy_nav.index),
+            variant_nav = nav_data[selected_variant].dropna()
+            if not variant_nav.empty:
+                benchmark_nav = nav_data["S&P 500 (SPY)"].reindex(
+                    variant_nav.index
+                ).dropna()
+                benchmark_nav = benchmark_nav / benchmark_nav.iloc[0] * 100
+                chart = pd.DataFrame(
+                    {
+                        selected_variant: (
+                            variant_nav / variant_nav.iloc[0] * 100
+                        ),
+                        "S&P 500 (SPY)": benchmark_nav,
+                    }
+                ).dropna()
+                st.line_chart(
+                    chart,
+                    x_label="Date",
+                    y_label="Growth of 100",
+                    height=320,
                 )
-            )
-
-            strategy_holdings = holdings[
-                holdings["Strategy"].eq(selected_strategy)
-            ].copy()
-            if strategy_holdings.empty:
-                st.info("No weighted holdings are available for this strategy.")
+            variant_holdings = holdings[holdings["Variant"].eq(selected_variant)]
+            if variant_holdings.empty:
+                st.info("No holdings are available for this variant.")
                 continue
-            rebalance_dates = sorted(
-                strategy_holdings["Rebalance Date"].dropna().unique()
-            )
+            dates = sorted(variant_holdings["Rebalance Date"].dropna().unique())
             selected_date = st.selectbox(
                 "Rebalance holdings",
-                rebalance_dates,
+                dates,
                 format_func=lambda value: pd.Timestamp(value).strftime("%Y-%m-%d"),
-                key=f"backtest_date_{group_name}",
+                key=f"experiment_date_{experiment}",
             )
-            date_holdings = strategy_holdings[
-                strategy_holdings["Rebalance Date"].eq(selected_date)
+            date_holdings = variant_holdings[
+                variant_holdings["Rebalance Date"].eq(selected_date)
             ]
-            holding_columns = [
+            requested_columns = [
                 "Company",
                 "Ticker",
                 "Sector",
                 "Weight (%)",
-                "EBIT/TEV (%)",
-                "P/E Ratio",
-                "ROC (%)",
-                "Gross Profitability",
-                "EPS Trend Consistency (0-1)",
-                "FCF Trend Consistency (0-1)",
-                "Current Ratio",
+                "Composite Score",
                 "Net Share Issuance (NEQISS, %)",
+                "Operating Cash Flow / Assets (%)",
             ]
-            show_table(date_holdings[holding_columns], height=400)
-            st.download_button(
-                "Download these holdings",
-                data=date_holdings[holding_columns].to_csv(index=False).encode("utf-8"),
-                file_name=f"{selected_strategy.split(' · ')[0].lower()}_holdings.csv",
-                mime="text/csv",
-                key=f"backtest_download_{group_name}",
+            show_table(
+                date_holdings[
+                    [column for column in requested_columns if column in date_holdings]
+                ],
+                height=350,
             )
 
 
@@ -751,7 +728,6 @@ if section == "Overview":
         "Ticker",
         "Sector",
         "Overall Rank",
-        "Price Drawdown Review",
         *(
             ["Sector Rank"]
             if "Sector Rank" in visible_ranking_columns
@@ -778,7 +754,6 @@ if section == "Overview":
             "Company",
             "Ticker",
             "Sector",
-            "Price Drawdown Review",
             *[
                 column
                 for column in METRIC_COLUMNS
@@ -839,7 +814,7 @@ if section == "Overview":
 
 elif section == "Backtesting":
     st.header("Backtesting")
-    render_backtesting(len(metrics))
+    render_experiments()
 
 else:
     st.header("Methodology")
@@ -850,39 +825,40 @@ else:
 
     st.subheader("Metric dictionary")
     formula_rows = [
-        ("Gross Profitability", "Gross profit ÷ total assets"),
-        ("Gross Margin Stability (0-1)", "Mean of the last three annual gross margins ÷ (mean + population standard deviation); higher is more stable"),
-        ("Gross Margin (%)", "Gross profit ÷ revenue × 100"),
-        ("Operating Margin (%)", "Operating income ÷ revenue × 100"),
-        ("EBITDA Margin (%)", "(Operating income + depreciation and amortization) ÷ revenue × 100"),
-        ("Net Profit Margin (%)", "Net income ÷ revenue × 100"),
-        ("Return on Assets (%)", "Net income ÷ total assets × 100"),
-        ("Change in ROA (pp)", "Current annual ROA (%) − prior annual ROA (%), using consecutive fiscal years"),
-        ("Return on Equity (%)", "Net income ÷ positive total equity × 100; missing when equity is zero or negative"),
-        ("Debt / Total Assets (%)", "Total debt ÷ total assets × 100"),
-        ("Asset Turnover", "Revenue ÷ total assets"),
-        ("Operating Cash Flow / Assets (%)", "Operating cash flow ÷ total assets × 100"),
-        ("EBIT/TEV (%)", "Operating income ÷ enterprise value × 100"),
-        ("ROC (%)", "Operating income ÷ (total debt + total equity − cash) × 100"),
-        ("EPS (Basic)", "Net income ÷ basic weighted-average shares"),
-        ("Buyback Yield (%)", "(Share repurchases − share issuance) ÷ current market capitalization × 100"),
-        ("Net Equity Issuance (%)", "(Share issuance − share repurchases) ÷ current market capitalization × 100"),
-        ("Net Share Issuance (NEQISS, %)", "(Shares outstanding this year − prior-year shares outstanding) ÷ prior-year shares outstanding × 100"),
-        ("P/E Ratio", "Current share price ÷ positive trailing EPS"),
-        ("Earnings Yield (%)", "Positive trailing EPS ÷ current share price × 100, capped to 0–25%"),
-        ("Debt/Equity", "Total debt ÷ positive total equity; missing when equity is zero or negative"),
-        ("Current Ratio", "Current assets ÷ current liabilities"),
-        ("EPS Growth (%)", "(Current annual EPS − prior annual EPS) ÷ absolute prior annual EPS × 100"),
-        ("FCF Growth (%)", "(Current annual free cash flow − prior annual free cash flow) ÷ absolute prior annual free cash flow × 100"),
-        ("FCF Change / Assets (%)", "(Current annual FCF − prior annual FCF) ÷ current total assets × 100"),
-        ("Change in SNOA (pp)", "Current annual SNOA (%) − prior annual SNOA (%), using consecutive fiscal years"),
-        ("EPS Trend Consistency (0-1)", "1 if EPS rises in both consecutive years; 0.5 if latest EPS exceeds the value two years earlier but the trend was not monotonic; otherwise 0"),
-        ("FCF Trend Consistency (0-1)", "Same consistency score applied to free cash flow"),
+        ("Gross Profitability", "Gross profit ÷ positive total assets; gross profit is derived as revenue minus cost of revenue when not reported"),
+        ("Gross Margin Stability (0-1)", "Mean of three annual gross margins ÷ (mean + population standard deviation); requires three observations and a positive mean"),
+        ("Gross Margin (%)", "Gross profit ÷ positive revenue × 100; floored at −30%"),
+        ("Operating Margin (%)", "Operating income ÷ positive revenue × 100; floored at −30%"),
+        ("EBITDA Margin (%)", "EBITDA ÷ positive revenue × 100; EBITDA is operating income plus depreciation/amortization when available; margin floored at −30%"),
+        ("Net Profit Margin (%)", "Net income ÷ positive revenue × 100; floored at −30%"),
+        ("Return on Assets (%)", "Net income ÷ positive total assets × 100"),
+        ("Change in ROA (pp)", "Current annual ROA (%) − prior annual ROA (%); available only for consecutive fiscal years"),
+        ("Return on Equity (%)", "Net income ÷ positive total equity × 100; missing for non-positive equity and values beyond ±500%"),
+        ("Debt / Total Assets (%)", "Total debt ÷ positive total assets × 100"),
+        ("Asset Turnover", "Revenue ÷ positive total assets"),
+        ("Operating Cash Flow / Assets (%)", "Operating cash flow ÷ positive total assets × 100"),
+        ("EBIT/TEV (%)", "Operating income ÷ positive enterprise value × 100; uses reported enterprise value or market capitalization + debt − cash"),
+        ("ROC (%)", "Operating income ÷ positive (total debt + total equity − cash) × 100; values beyond ±500% are omitted"),
+        ("EPS (Basic)", "Net income ÷ positive basic weighted-average shares"),
+        ("Buyback Yield (%)", "(Absolute share repurchases − absolute share issuance) ÷ positive market capitalization × 100; omitted if either cash-flow item is missing"),
+        ("Net Equity Issuance (%)", "(Absolute share issuance − absolute share repurchases) ÷ positive market capitalization × 100; the inverse of Buyback Yield"),
+        ("Net Share Issuance (NEQISS, %)", "(Current shares outstanding − prior-year shares outstanding) ÷ positive prior-year shares outstanding × 100"),
+        ("P/E Ratio", "Provider-reported trailing P/E; falls back to share price ÷ positive trailing EPS; values above 1,000 are omitted"),
+        ("Earnings Yield (%)", "Positive trailing EPS (or calculated EPS when unavailable) ÷ positive share price × 100; capped to 0–25%"),
+        ("Debt/Equity", "Total debt ÷ positive total equity; missing for non-positive equity and values above 50"),
+        ("Current Ratio", "Positive current assets ÷ positive current liabilities; values above 10 are omitted"),
+        ("EPS Growth (%)", "(Current annual EPS − prior annual EPS) ÷ prior annual EPS × 100; requires positive prior EPS ≥ 0.10 and absolute growth ≤ 1,000%"),
+        ("FCF Growth (%)", "(Current annual FCF − prior annual FCF) ÷ prior annual FCF × 100; requires positive prior FCF ≥ 1,000,000 and absolute growth ≤ 1,000%"),
+        ("FCF Change / Assets (%)", "(Current annual FCF − prior annual FCF) ÷ positive current total assets × 100; available only for consecutive fiscal years"),
+        ("Change in SNOA (pp)", "Current annual SNOA (%) − prior annual SNOA (%); available only for consecutive fiscal years"),
+        ("EPS Trend Consistency (0-1)", "Using three annual EPS observations: 1 for two consecutive increases, 0.5 when latest EPS exceeds the oldest despite a dip, otherwise 0; missing unless all three exist"),
+        ("FCF Trend Consistency (0-1)", "Same three-observation consistency score applied to annual free cash flow"),
         ("Trailing 1-Year Price Return (%)", "Provider-reported 52-week price change × 100"),
-        ("Price Drawdown Review", "True when trailing 1-year price return is below −50%; review flag only, not an automatic exclusion"),
-        ("STA (%)", "(Net income − operating cash flow) ÷ total assets × 100"),
-        ("SNOA (%)", "(Total debt + total equity − cash and short-term investments) ÷ prior-year total assets × 100"),
+        ("STA (%)", "(Net income − operating cash flow) ÷ positive total assets × 100; absolute values above 500% are omitted"),
+        ("SNOA (%)", "(Total debt + total equity − cash and short-term investments) ÷ positive prior-year total assets × 100"),
     ]
+    if {metric for metric, _ in formula_rows} != set(METRIC_COLUMNS):
+        raise ValueError("Metric dictionary does not match the available metric columns.")
     show_table(pd.DataFrame(formula_rows, columns=["Metric", "Formula"]))
 
     st.subheader("Ranking")
@@ -927,7 +903,6 @@ else:
 - **Currency:** Each row carries the provider-reported reporting currency. Ratios use numerator and denominator from the same company; monetary sector comparisons are grouped by currency.
 - **Share counts:** NEQISS uses balance-sheet Ordinary Shares Number, falling back to Share Issued when unavailable. Positive values indicate net share issuance; negative values indicate a reduction in shares. Basic EPS uses reported basic weighted-average shares. Provider split adjustments are not independently verified.
 - **Gross-margin stability:** Requires three annual observations and a positive mean margin. It is calculated as mean margin divided by mean margin plus population standard deviation; higher values indicate more stable margins.
-- **Price drawdown:** The static 1-year return uses the provider-reported 52-week change. Returns below −50% are flagged for review, not automatically excluded. Price data is not refreshed by the deployed app.
 - **Restatements:** The provider does not expose a reliable restatement flag in this dataset. The field is missing, rather than marked false; latest revised provider values are used where supplied.
 - **Timestamps and versioning:** Every company row records its calculation timestamp and formula version. The bundled snapshot is static and is not recalculated by the deployed app.
 - **Growth:** Growth uses the absolute prior-period value in the denominator. A zero or missing prior value produces no growth metric.

@@ -70,41 +70,59 @@ Missing metrics are not imputed. Current Ratio is scored by closeness to its sec
 
 ## Backtesting
 
-The Backtesting section compares:
+The Backtesting section contains the current comparative model experiments only:
 
-1. **Full QV:** safety filters, top 20% EBIT/TEV, quality ranking by gross
-   profitability and EPS/FCF trend consistency, then prioritization of companies
-   with net share repurchases.
-2. **Safety impact:** naive top-decile EBIT/TEV versus top-decile EBIT/TEV after
-   excluding the worst 5% on STA, SNOA, and Debt/Equity.
-3. **Valuation head-to-head:** top-decile EBIT/TEV, lowest positive P/E, and a
-   combined ROC/EBIT-TEV ranking.
-4. **Quality vs. value traps:** top-quintile EBIT/TEV alone versus the same pool
-   filtered by above-median gross profitability, FCF trend consistency of at least
-   0.5, and Current Ratio above 1.
+1. **Safety gate:** value-first composite with the worst 5% of STA, SNOA, or
+   Debt/Equity excluded by sector versus the same composite without the gate.
+2. **Group weights:** equal 20% group weights versus value-first 35/25/20/10/10
+   weights, with other model inputs and the safety gate held constant.
+3. **Percentile scope:** universe-wide versus sector-relative factor percentiles,
+   compared using sector concentration and sector-adjusted Sharpe.
+4. **Buyback overlay:** core top-50 composite holdings versus a top-100 pool filtered
+   for NEQISS at or below zero and Operating Cash Flow/Assets above the sector median.
+   The overlay may hold fewer than 50 companies when fewer qualify.
 
-Portfolios rebalance annually on June 30 and use market-cap weights. The interface
-reports calendar-year returns, CAGR, volatility, Sharpe and Sortino ratios, maximum
-drawdown, benchmark and excess return, holding win rate, NAV charts, and weighted
-holdings. First and last calendar-year returns can be partial. Strategy 1 and Strategy
-4B have shorter usable periods because the bundled statements do not contain enough
-older trend observations; the tested dates are shown for each result.
+All variants use market-cap weights and annual June rebalances. Experiment 1 reports
+maximum drawdown, Sortino (5% annual MAR), and downside volatility. Experiment 2
+reports CAGR and Sharpe. Experiment 3 reports average largest-sector weight, sector
+HHI, and Sharpe of daily active returns versus an equal-weighted sector benchmark
+matched to portfolio sector weights at each rebalance. Experiment 4 estimates FF3
+and Carhart alpha from monthly returns using the public Kenneth French factor series.
+Alpha is an annualized monthly regression intercept; t-statistics are descriptive.
+The short sample limits conclusions, and the buyback overlay has fewer valid annual
+vintages when no companies qualify.
 
 These are public-data approximations, not point-in-time institutional backtests. The
 current S&P 500 constituent list is used retrospectively, creating survivorship bias.
 Annual Yahoo statements may be revised, and exact filing-availability timestamps are
 unavailable; a 180-day fiscal reporting lag is used as an approximation. Yahoo adjusted
 prices and SPY as an index total-return proxy are used. Trading costs, taxes, and market
-impact are not modeled. Price-history failures and limitations are disclosed in the
-app.
+impact are not modeled.
 
-The app reads `sp500_backtest_summary.csv`, `sp500_backtest_nav.csv`,
-`sp500_backtest_holdings.csv`, and `sp500_backtest_price_failures.csv`. The
-reproducible build script also uses
-`sp500_backtest_prices.csv.gz` and the cached Yahoo statements used by
-`scripts/rebuild_metrics.py`. To rebuild backtests, run
-`python scripts/build_backtests.py`; pass `--refresh-prices` to fetch price histories
-again.
+The app reads `sp500_backtest_experiments_summary.csv`,
+`sp500_backtest_experiments_nav.csv`, and
+`sp500_backtest_experiments_holdings.csv`. To rebuild the backtests, run
+`python scripts/build_backtests.py`; pass `--refresh-prices` to fetch prices again.
+The builder also uses `sp500_backtest_prices.csv.gz` and cached Yahoo statements from
+the session cache. It downloads factor returns from the Kenneth French Data Library
+if `sp500_backtest_factor_returns.csv` is absent.
+
+Experiment 1 reports maximum drawdown, Sortino (5% annual MAR), and downside
+volatility. Experiment 2 reports CAGR and Sharpe. Experiment 3 reports the average
+largest sector weight, sector HHI, and Sharpe of daily active returns versus an
+equal-weighted sector benchmark matched to the portfolio's sector weights at each
+rebalance. Experiment 4 estimates FF3 and Carhart alpha from monthly returns using
+the public Kenneth French factor series. Alpha is an annualized monthly regression
+intercept; t-statistics are descriptive, not proof of persistent outperformance.
+The short sample, current-constituent survivorship, revised statements, and
+approximate filing lag limit all conclusions. The overlay has fewer valid annual
+vintages when its filters return no holdings.
+
+The experiment results are bundled in `sp500_backtest_experiments_summary.csv`,
+`sp500_backtest_experiments_nav.csv`, and
+`sp500_backtest_experiments_holdings.csv`. Factor returns are cached in
+`sp500_backtest_factor_returns.csv`; the builder downloads them from the Kenneth
+French Data Library if that file is absent.
 
 ## Deploy to Streamlit Community Cloud
 
