@@ -457,9 +457,7 @@ def render_stock_research(metrics: pd.DataFrame) -> None:
             )
             summary_columns[3].metric("Safety gate", gate_status)
 
-        overview_tab, metrics_tab, notes_tab = st.tabs(
-            ["Overview", "Financial metrics", "Data notes"]
-        )
+        overview_tab, metrics_tab = st.tabs(["Overview", "Financial metrics"])
         with overview_tab:
             chart_column, scores_column = st.columns([1.8, 1])
             with chart_column:
@@ -588,12 +586,6 @@ def render_stock_research(metrics: pd.DataFrame) -> None:
                     else:
                         show_table(detail_metrics)
 
-        with notes_tab:
-            st.info(
-                f"Financial metrics are from the static {SNAPSHOT_LABEL} snapshot; "
-                "they are not real-time. Price history is bundled through the date "
-                "shown on the Overview tab. Missing source metrics are not imputed."
-            )
         return
 
     all_sectors = sorted(metrics["Sector"].dropna().astype(str).unique())
@@ -834,8 +826,6 @@ with st.sidebar:
         key="app_section",
     )
     st.divider()
-    st.caption(f"Financial snapshot · {SNAPSHOT_LABEL}")
-    st.caption("Not live market data")
 
 visible_ranking_columns = [
     column
